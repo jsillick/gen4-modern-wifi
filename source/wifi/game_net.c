@@ -10,24 +10,82 @@
 #include "wifi/game_net.h"
 #include "wifi/net.h"
 
-#define ETH_TYPE_IPV4     (0x0800u)
-#define IP_PROTO_UDP      (17u)
 #define MAX_SENDS         (2u) // Per update. Each one takes a while because it's written byte by byte.
+#define WRAP              (0xFFFFu) // In GameFrame.size: The next frame is at the start of the buffer.
 
-static GameFrame g_rx[GAME_NET_RX_SLOTS];
-static GameFrame g_tx[GAME_NET_TX_SLOTS];
-static volatile u32 g_rxIn, g_rxOut, g_txIn, g_txOut; // Only ever increased.
+typedef struct
+{
+	u8 *buf;
+	u32 bytes;
+	volatile u32 in, out; // Only ever increased. Positions are these modulo bytes.
+} Ring;
+
+static u32 g_rxBuf[GAME_NET_RX_BYTES / 4];
+static u32 g_txBuf[GAME_NET_TX_BYTES / 4];
+static Ring g_rx = {(u8*)g_rxBuf, GAME_NET_RX_BYTES, 0, 0};
+static Ring g_tx = {(u8*)g_txBuf, GAME_NET_TX_BYTES, 0, 0};
 static volatile bool g_enabled = false;
 
-static_assert((GAME_NET_RX_SLOTS & (GAME_NET_RX_SLOTS - 1)) == 0, "Error: GAME_NET_RX_SLOTS must be a power of 2!");
-static_assert((GAME_NET_TX_SLOTS & (GAME_NET_TX_SLOTS - 1)) == 0, "Error: GAME_NET_TX_SLOTS must be a power of 2!");
+static_assert((GAME_NET_RX_BYTES & (GAME_NET_RX_BYTES - 1)) == 0, "Error: GAME_NET_RX_BYTES must be a power of 2!");
+static_assert((GAME_NET_TX_BYTES & (GAME_NET_TX_BYTES - 1)) == 0, "Error: GAME_NET_TX_BYTES must be a power of 2!");
+static_assert(sizeof(GameFrame) == 16, "Error: GameFrame must keep the frames 4 bytes aligned!");
+
+// The other side must see the frame only after it's complete.
+#define BARRIER() __asm__ volatile("" ::: "memory")
+
+static u32 frameBytes(const u32 size)
+{
+	return (sizeof(GameFrame) + size + 3) & ~3u;
+}
+
+// Room for a frame with size bytes of data or NULL if the ring is full. Publish it with ringPush().
+static GameFrame* ringReserve(Ring *const ring, const u32 size, u32 *const advance)
+{
+	const u32 need = frameBytes(size), pos = ring->in & (ring->bytes - 1), left = ring->bytes - pos;
+	const u32 skip = (need > left ? left : 0); // Frames are never split.
+	if(ring->in - ring->out + skip + need > ring->bytes) return NULL;
+
+	// Less than a header left is skipped without a mark, see ringPeek().
+	if(skip >= sizeof(GameFrame)) ((GameFrame*)&ring->buf[pos])->size = WRAP;
+	*advance = skip + need;
+	return (GameFrame*)&ring->buf[(pos + skip) & (ring->bytes - 1)];
+}
+
+static void ringPush(Ring *const ring, const u32 advance)
+{
+	BARRIER();
+	ring->in += advance;
+}
+
+static GameFrame* ringPeek(Ring *const ring)
+{
+	if(ring->out == ring->in) return NULL;
+	BARRIER();
+	const u32 pos = ring->out & (ring->bytes - 1);
+	GameFrame *frame = (GameFrame*)&ring->buf[pos];
+	if(ring->bytes - pos < sizeof(GameFrame) || frame->size == WRAP)
+	{
+		ring->out += ring->bytes - pos;
+		if(ring->out == ring->in) return NULL;
+		frame = (GameFrame*)ring->buf;
+	}
+	return frame;
+}
+
+static void ringPop(Ring *const ring)
+{
+	const GameFrame *const frame = ringPeek(ring); // Also skips to the start.
+	if(frame == NULL) return;
+	BARRIER();
+	ring->out += frameBytes(frame->size);
+}
 
 void gameNetEnable(const bool on)
 {
 	// The readers check this first, so they never see the half emptied queues.
 	g_enabled = false;
-	g_rxOut = g_rxIn;
-	g_txOut = g_txIn;
+	g_rx.out = g_rx.in;
+	g_tx.out = g_tx.in;
 	g_enabled = on;
 }
 
@@ -41,25 +99,25 @@ void gameNetHandle(const Ar6kEthPacket *const packet)
 	if(!g_enabled || packet->kind != AR6K_PACKET_DATA) return;
 	if(packet->size > GAME_NET_MAX_DATA) return;
 
-	if(g_rxIn - g_rxOut >= GAME_NET_RX_SLOTS)
-		return;
-
-	GameFrame *const frame = &g_rx[g_rxIn % GAME_NET_RX_SLOTS];
+	u32 advance;
+	GameFrame *const frame = ringReserve(&g_rx, packet->size, &advance);
+	if(frame == NULL) return;
 	memcpy(frame->dst, packet->dst, 6);
 	memcpy(frame->src, packet->src, 6);
 	frame->type = packet->type;
 	frame->size = packet->size;
 	memcpy(frame->data, packet->data, packet->size);
-	g_rxIn++;
+	ringPush(&g_rx, advance);
 }
 
 u32 gameNetSend(void)
 {
-	for(u32 i = 0; i < MAX_SENDS && g_enabled && g_txOut != g_txIn; i++)
+	for(u32 i = 0; i < MAX_SENDS && g_enabled; i++)
 	{
-		const GameFrame *const frame = &g_tx[g_txOut % GAME_NET_TX_SLOTS];
+		const GameFrame *const frame = ringPeek(&g_tx);
+		if(frame == NULL) break;
 		const u32 res = AR6K_wmiSend(frame->dst, frame->type, frame->data, frame->size);
-		g_txOut++;
+		ringPop(&g_tx);
 		if(res != 0) return res;
 	}
 
@@ -68,26 +126,26 @@ u32 gameNetSend(void)
 
 bool gameNetQueue(const u8 dst[6], const u16 type, const void *const data, const u32 size)
 {
-	if(!g_enabled || size > GAME_NET_MAX_DATA || g_txIn - g_txOut >= GAME_NET_TX_SLOTS)
-		return false;
+	if(!g_enabled || size > GAME_NET_MAX_DATA) return false;
 
-	GameFrame *const frame = &g_tx[g_txIn % GAME_NET_TX_SLOTS];
+	u32 advance;
+	GameFrame *const frame = ringReserve(&g_tx, size, &advance);
+	if(frame == NULL) return false;
 	memcpy(frame->dst, dst, 6);
 	frame->type = type;
 	frame->size = size;
 	memcpy(frame->data, data, size);
-	g_txIn++;
+	ringPush(&g_tx, advance);
 
 	return true;
 }
 
 const GameFrame* gameNetPeek(void)
 {
-	return (g_enabled && g_rxOut != g_rxIn ? &g_rx[g_rxOut % GAME_NET_RX_SLOTS] : NULL);
+	return (g_enabled ? ringPeek(&g_rx) : NULL);
 }
 
 void gameNetPop(void)
 {
-	if(g_rxOut == g_rxIn) return;
-	g_rxOut++;
+	ringPop(&g_rx);
 }

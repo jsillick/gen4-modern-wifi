@@ -14,8 +14,10 @@ extern "C"
 // tested on a PC. Only one side may add to a queue and only one side may take from it.
 
 #define GAME_NET_MAX_DATA  (1500u) // Without the ethernet header. The game uses at most this, like ethernet.
-#define GAME_NET_RX_SLOTS  (4u)    // Must be powers of 2.
-#define GAME_NET_TX_SLOTS  (4u)
+// Bytes, powers of 2. The frames take only as much room as they need, so the many small ones of trades, battles and
+// connecting to other players fit dozens of times. Bursts of them must not get lost.
+#define GAME_NET_RX_BYTES  (0x2000u)
+#define GAME_NET_TX_BYTES  (0x2000u)
 
 typedef struct
 {
@@ -23,7 +25,7 @@ typedef struct
 	u8 src[6];
 	u16 type;       // Ethernet type.
 	u16 size;
-	u8 data[GAME_NET_MAX_DATA];
+	u8 data[];
 } GameFrame;
 
 // Turns the queues on or off. Off empties them. Called by game_wm.c when the game connects or disconnects.

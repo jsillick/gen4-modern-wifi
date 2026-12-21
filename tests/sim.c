@@ -474,18 +474,28 @@ int main(int argc, char **argv)
 		CHECK(f != NULL && f->type == 0x800 && f->size == 31 && memcmp(f->src, AP, 6) == 0 && memcmp(f->dst, MAC, 6) == 0);
 		CHECK(memcmp(f->data + 16, other, 4) == 0 && memcmp(f->data + 28, "dns", 3) == 0);
 		gameNetPop(); CHECK(gameNetPeek() == NULL);
-		for(int i = 0; i < 6; i++) udp(ROUTER, other, MAC, 80, 5001, "y", 1, false);
-		step(1); // 2 of them don't fit.
-		for(int i = 0; i < 4; i++) { CHECK(gameNetPeek() != NULL); gameNetPop(); }
-		CHECK(gameNetPeek() == NULL);
+		// Small frames take little room, so bursts of them fit. Also around the end of the buffer.
+		for(int round = 0; round < 3; round++)
+		{
+			for(int i = 0; i < 200; i++) { udp(ROUTER, other, MAC, 80, 5001, "y", 1, false); step(1); }
+			u32 got = 0;
+			for(const GameFrame *g; (g = gameNetPeek()) != NULL; gameNetPop(), got++)
+				CHECK(g->size == 29 && g->data[28] == 'y' && memcmp(g->src, AP, 6) == 0);
+			CHECK(got >= 150 && got < 200); // The rest doesn't fit.
+		}
 		// Sending, also as big as ethernet allows. Byte by byte, so it takes some frames.
 		static u8 big[1500]; memcpy(big, tcp, 20); big[2] = 1500>>8; big[3] = 1500 & 0xFF;
 		CHECK(gameNetQueue(AP, 0x800, big, 1500)); CHECK(gameNetQueue(AP, 0x800, tcp, 20));
 		CHECK(!gameNetQueue(AP, 0x800, big, 1501));
 		step(3); CHECK(gameFrames == 2 && gameBytes == 1520);
-		u32 queued = 0;
-		for(int i = 0; i < 5; i++) queued += gameNetQueue(AP, 0x800, tcp, 20);
-		CHECK(queued == 4); // The queue has 4 slots. step(4); CHECK(gameFrames == 6);
+		for(int round = 0; round < 3; round++)
+		{
+			const u32 before = gameFrames;
+			u32 queued = 0;
+			for(int i = 0; i < 300; i++) queued += gameNetQueue(AP, 0x800, tcp, 20);
+			CHECK(queued >= 200 && queued < 300); // The rest doesn't fit.
+			step(queued); CHECK(gameFrames == before + queued);
+		}
 		gameNetEnable(false); udp(ROUTER, other, MAC, 80, 5001, "z", 1, false); step(1); CHECK(gameNetPeek() == NULL);
 		printf("OK\n"); return 0;
 	}
