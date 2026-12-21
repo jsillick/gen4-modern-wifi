@@ -13,6 +13,12 @@ the loaders start games as before.
 | `sd:/_nds/gen4-modern-wifi-3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
 | `sd:/_nds/gen4-modern-wifi-dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
 
+## Online services
+
+Nintendo's servers are gone, so the games need a replacement such as [Wiimmfi](https://wiimmfi.de/game), set as the DNS
+in System Settings or in the game's Nintendo WFC settings. This project only provides the connection: what works
+online is up to that service. Check its game list for the current status of each game.
+
 ## Building
 
 Needs CMake and devkitARM (set `DEVKITARM` if it isn't in `/opt/devkitpro/devkitARM`). The same build also runs the
