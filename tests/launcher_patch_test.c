@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Native test of arm9/source/twl_wifi.c of Luma3DS: decrypting TwlBg's DS launcher, finding the code it changes and
-// reading 3ds.bin. Needs a copy of the launcher from TwlBg (not part of this repo):
-//   launcher_patch_test <launcher.srl> <3ds.bin> <dsi.bin> [<decrypted launcher.srl>]
+// reading gen4-modern-wifi-3ds.bin. Needs a copy of the launcher from TwlBg (not part of this repo):
+//   launcher_patch_test <launcher.srl> <gen4-modern-wifi-3ds.bin> <gen4-modern-wifi-dsi.bin> [<decrypted launcher.srl>]
 // macOS only: the AES of the 3DS is replaced by CommonCrypto.
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,12 +11,12 @@
 
 void addTwlWifi(u8 *code, u32 codeSize);
 
-// The file that f_open() opens instead of sdmc:/_nds/twl_wifi/3ds.bin. NULL: there is none.
+// The file that f_open() opens instead of sdmc:/_nds/gen4-modern-wifi-3ds.bin. NULL: there is none.
 static const char *corePath;
 FRESULT f_open(FIL *file, const char *path, int mode)
 {
 	(void)mode;
-	if(corePath == NULL || strcmp(path, "sdmc:/_nds/twl_wifi/3ds.bin") != 0) return FR_NO_FILE;
+	if(corePath == NULL || strcmp(path, "sdmc:/_nds/gen4-modern-wifi-3ds.bin") != 0) return FR_NO_FILE;
 	*file = fopen(corePath, "rb");
 	return *file != NULL ? FR_OK : FR_NO_FILE;
 }
@@ -65,7 +65,7 @@ static u32 rd(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] <<
 
 int main(int argc, char **argv)
 {
-	if(argc < 4) { printf("usage: %s launcher.srl 3ds.bin dsi.bin [decrypted.srl]\n", argv[0]); return 77; }
+	if(argc < 4) { printf("usage: %s launcher.srl gen4-modern-wifi-3ds.bin gen4-modern-wifi-dsi.bin [decrypted.srl]\n", argv[0]); return 77; }
 	u32 n, binSize;
 	u8 *launcher = load(argv[1], &n), *bin = load(argv[2], &binSize);
 
@@ -80,7 +80,7 @@ int main(int argc, char **argv)
 	u8 *code = calloc(1, total), *before = malloc(total);
 	memcpy(code + pad, launcher, n); memcpy(before, code, total);
 
-	// Without 3ds.bin, or with the one for the DSi, nothing changes.
+	// Without gen4-modern-wifi-3ds.bin, or with the one for the DSi, nothing changes.
 	corePath = NULL; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
 	corePath = argv[3]; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
 

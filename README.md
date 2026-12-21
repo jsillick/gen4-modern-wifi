@@ -10,8 +10,8 @@ the loaders start games as before.
 
 | File on the SD card        | Console | Read by |
 | -------------------------- | ------- | ------- |
-| `sd:/_nds/twl_wifi/3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
-| `sd:/_nds/twl_wifi/dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
+| `sd:/_nds/gen4-modern-wifi-3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
+| `sd:/_nds/gen4-modern-wifi-dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
 
 ## Building
 
@@ -21,7 +21,7 @@ Needs devkitARM.
 make
 ```
 
-Copy `bin/3ds.bin` and `bin/dsi.bin` to `sd:/_nds/twl_wifi/`. Each runs at a fixed address, which is why there is one
+Copy `bin/gen4-modern-wifi-3ds.bin` and `bin/gen4-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed address, which is why there is one
 file per console (see `Makefile`).
 
 ## Interface
