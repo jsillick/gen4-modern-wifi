@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Tests of the Wi-Fi core on the PC:
-#   cmake -S tests -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
+# Tests of the Wi-Fi core on the PC, built from the top CMakeLists.txt.
 cmake_minimum_required(VERSION 3.20)
 project(ds_wifi_tests LANGUAGES C)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_testing()
 
 get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+if(NOT CORE_BIN_DIR)
+	set(CORE_BIN_DIR "${ROOT}/build/bin")
+endif()
 set(INC "${CMAKE_CURRENT_BINARY_DIR}")
 set(WIFI ar6k_boot ar6k_htc ar6k_wmi net wifi wpa wpa_crypto)
 list(TRANSFORM WIFI PREPEND "${ROOT}/source/wifi/")
@@ -102,7 +104,7 @@ else()
 endif()
 # The finished program.
 add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/header_test.py"
-	"${ROOT}/bin/gen4-modern-wifi-3ds.bin" "${ROOT}/include")
+	"${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${ROOT}/include")
 set_property(TEST header PROPERTY SKIP_RETURN_CODE 77)
 
 get_property(names DIRECTORY PROPERTY TESTS)
@@ -127,6 +129,6 @@ if(APPLE AND TWL_LAUNCHER AND LUMA_DIR)
 	add_executable(launcher_patch_test launcher_patch_test.c "${STUBS}/twl_wifi.c")
 	target_include_directories(launcher_patch_test BEFORE PRIVATE "${STUBS}" "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_compile_options(launcher_patch_test PRIVATE -w)
-	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${ROOT}/bin/gen4-modern-wifi-3ds.bin" "${ROOT}/bin/gen4-modern-wifi-dsi.bin" ${TWL_LAUNCHER_DEC})
+	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${CORE_BIN_DIR}/gen4-modern-wifi-dsi.bin" ${TWL_LAUNCHER_DEC})
 	set_tests_properties(launcher_patch PROPERTIES SKIP_RETURN_CODE 77)
 endif()

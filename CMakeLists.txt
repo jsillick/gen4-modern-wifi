@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Modern Wi-Fi (WPA/WPA2) for Nintendo WFC of Pokémon Gen 4 DS games: a program on the ARM7 next to the game. One flat
+# binary for each console, because it runs at a fixed address. Copy the files in build/bin to sd:/_nds/:
+#  gen4-modern-wifi-3ds.bin: Luma3DS puts it into the DS launcher of TwlBg. In the extra RAM that only the 3DS has,
+#                            before nds-bootstrap's cache.
+#  gen4-modern-wifi-dsi.bin: nds-bootstrap and TWiLight Menu++'s cartridge launcher load it on the DSi, at the top of the
+#                            memory that nds-bootstrap leaves to it.
+#
+#   cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
+#
+# The binaries need devkitARM (cmake/devkitarm.cmake), the tests run on the PC with its own compiler.
+cmake_minimum_required(VERSION 3.20)
+project(gen4_modern_wifi LANGUAGES C)
+if(POLICY CMP0225)
+	cmake_policy(SET CMP0225 NEW)
+endif()
+include(ExternalProject)
+
+set(CORE_BIN_DIR "${CMAKE_BINARY_DIR}/bin")
+
+function(add_core name address limit stack host)
+	ExternalProject_Add(${name}
+		SOURCE_DIR "${CMAKE_SOURCE_DIR}/core"
+		BINARY_DIR "${CMAKE_BINARY_DIR}/${name}"
+		CMAKE_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/devkitarm.cmake" -DNAME=${name}
+			-DADDRESS=${address} -DLIMIT=${limit} -DSTACK=${stack} "-DHOST_NAME=${host}" "-DOUT_DIR=${CORE_BIN_DIR}"
+		INSTALL_COMMAND ""
+		BUILD_ALWAYS ON)
+endfunction()
+
+add_core(gen4-modern-wifi-3ds 0x0DFCC000 0x0DFE0000 0x0DFFE000 "Nintendo 3DS")
+add_core(gen4-modern-wifi-dsi 0x0CF98000 0x0CFCC000 0x0CFCC000 "Nintendo DSi")
+
+option(GEN4_WIFI_TESTS "Build the tests (on the PC)" ON)
+if(GEN4_WIFI_TESTS)
+	enable_testing()
+	add_subdirectory(tests)
+endif()

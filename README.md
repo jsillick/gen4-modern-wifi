@@ -15,14 +15,15 @@ the loaders start games as before.
 
 ## Building
 
-Needs devkitARM.
+Needs CMake and devkitARM (set `DEVKITARM` if it isn't in `/opt/devkitpro/devkitARM`). The same build also runs the
+tests on the PC, against a simulated Wi-Fi chip and router:
 
 ```
-make
+cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
 
-Copy `bin/gen4-modern-wifi-3ds.bin` and `bin/gen4-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed address, which is why there is one
-file per console (see `Makefile`).
+Copy `build/bin/gen4-modern-wifi-3ds.bin` and `build/bin/gen4-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed
+address, which is why there is one file per console (see `CMakeLists.txt`).
 
 ## Interface
 
@@ -32,12 +33,6 @@ keep a copy of these headers. `DSL_MAGIC` doubles as the interface version: a lo
 so mismatched versions mean no modern Wi-Fi, not a crash.
 
 ## Tests
-
-The tests run the real code on a PC against a simulated Wi-Fi chip and router:
-
-```
-cmake -S tests -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
-```
 
 Some optional tests need files that are not part of this repository (game code or the 3DS's DS launcher), see
 `tests/CMakeLists.txt`. Never commit those.
