@@ -41,6 +41,13 @@ Some optional tests need files that are not part of this repository (game code o
 
 GPL-3.0-or-later, with some files under MIT or Apache-2.0 as their SPDX headers say. See `LICENSE` and `LICENSES/`.
 
+## How this was made
+
+I wrote this project with [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant. Claude wrote
+most of the code and the tests. I decided what to build and how it should work, reviewed the changes, and tested every
+step on my own consoles (a New 3DS XL, a New 2DS XL and a DSi) with real Pokémon cartridges and ROMs. Commits that
+Claude helped with have a `Co-Authored-By: Claude` line.
+
 ## Credits
 
 * **Max Thomas** for DSiWifi, the base of the Atheros Wi-Fi driver
