@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Native test of arm9/source/twl_wifi.c of Luma3DS: decrypting TwlBg's DS launcher and finding the code it changes.
-// Needs a copy of the launcher from TwlBg (not part of this repo):
-//   launcher_patch_test <launcher.srl> <twl_wifi.bin> [<decrypted launcher.srl>]
+// Native test of arm9/source/twl_wifi.c of Luma3DS: decrypting TwlBg's DS launcher, finding the code it changes and
+// reading 3ds.bin. Needs a copy of the launcher from TwlBg (not part of this repo):
+//   launcher_patch_test <launcher.srl> <3ds.bin> <dsi.bin> [<decrypted launcher.srl>]
 // macOS only: the AES of the 3DS is replaced by CommonCrypto.
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,8 +10,20 @@
 #include "twl_wifi_stubs.h"
 
 void addTwlWifi(u8 *code, u32 codeSize);
-u8 twl_wifi_bin[0x20000];
-u32 twl_wifi_bin_size;
+
+// The file that f_open() opens instead of sdmc:/_nds/twl_wifi/3ds.bin. NULL: there is none.
+static const char *corePath;
+FRESULT f_open(FIL *file, const char *path, int mode)
+{
+	(void)mode;
+	if(corePath == NULL || strcmp(path, "sdmc:/_nds/twl_wifi/3ds.bin") != 0) return FR_NO_FILE;
+	*file = fopen(corePath, "rb");
+	return *file != NULL ? FR_OK : FR_NO_FILE;
+}
+FRESULT f_read(FIL *file, void *buf, UINT size, UINT *read) { *read = fread(buf, 1, size, *file); return FR_OK; }
+FRESULT f_lseek(FIL *file, u32 offset) { return fseek(*file, offset, SEEK_SET) == 0 ? FR_OK : FR_NO_FILE; }
+FRESULT f_close(FIL *file) { fclose(*file); return FR_OK; }
+u32 f_size(FIL *file) { long pos = ftell(*file); fseek(*file, 0, SEEK_END); long n = ftell(*file); fseek(*file, pos, SEEK_SET); return n; }
 
 u8 *memsearch(u8 *start, const void *pattern, u32 size, u32 patternSize)
 {
@@ -53,22 +65,26 @@ static u32 rd(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] <<
 
 int main(int argc, char **argv)
 {
-	if(argc < 3) { printf("usage: %s launcher.srl twl_wifi.bin [decrypted.srl]\n", argv[0]); return 77; }
+	if(argc < 4) { printf("usage: %s launcher.srl 3ds.bin dsi.bin [decrypted.srl]\n", argv[0]); return 77; }
 	u32 n, binSize;
 	u8 *launcher = load(argv[1], &n), *bin = load(argv[2], &binSize);
-	memcpy(twl_wifi_bin, bin, binSize);
-	twl_wifi_bin_size = binSize;
 
 	// The key and the counters in the header decrypt it.
 	u8 *dec = malloc(n); memcpy(dec, launcher, n);
 	twlModcrypt(dec + rd(dec + 0x220), rd(dec + 0x224), dec, dec + 0x300);
 	twlModcrypt(dec + rd(dec + 0x228), rd(dec + 0x22C), dec, dec + 0x314);
-	if(argc > 3) { u32 m; u8 *want = load(argv[3], &m); CHECK(m == n && memcmp(dec, want, n) == 0); }
+	if(argc > 4) { u32 m; u8 *want = load(argv[4], &m); CHECK(m == n && memcmp(dec, want, n) == 0); }
 
 	// Inside of other code, like in TwlBg.
 	const u32 pad = 0x1000, total = n + 2 * pad;
 	u8 *code = calloc(1, total), *before = malloc(total);
 	memcpy(code + pad, launcher, n); memcpy(before, code, total);
+
+	// Without 3ds.bin, or with the one for the DSi, nothing changes.
+	corePath = NULL; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
+	corePath = argv[3]; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
+
+	corePath = argv[2];
 	addTwlWifi(code, total);
 	CHECK(memcmp(code, before, total) != 0);
 	u8 *l = code + pad;
@@ -82,6 +98,9 @@ int main(int argc, char **argv)
 	printf("Changed bytes: ARM9 %u, ARM7i %u\n", changedArm9, changedArm7i);
 	CHECK(changedArm9 > 0 && changedArm9 <= 44 && changedArm7i > 0 && changedArm7i <= 36);
 	CHECK(rd(l + 0x1C0) == rd(l + rd(l + 0x48)) && rd(l + 0x1CC) != 0); // ARM9i now points to our file.
+	const u8 *program = l + rd(l + 0x1C0) + 4 + 16;
+	CHECK(memcmp(program, bin, 0x10) == 0 && memcmp(program + 0x28, bin + 0x28, binSize - 0x28) == 0);
+	CHECK(rd(program + 0x1C) == ((binSize + 3) & ~3u)); // DslInfo.coreSize
 
 	// A launcher where the code is different stays unchanged.
 	memcpy(code, before, total);

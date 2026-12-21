@@ -44,3 +44,9 @@ Some optional tests need files that are not part of this repository (game code o
 ## License
 
 GPL-3.0-or-later, with some files under MIT or Apache-2.0 as their SPDX headers say. See `LICENSE` and `LICENSES/`.
+
+## Credits
+
+* **Max Thomas** for DSiWifi, the base of the Atheros Wi-Fi driver
+* **[@adlerjohn](https://github.com/adlerjohn)** for [gen4-wpa](https://github.com/adlerjohn/gen4-wpa), the base of the Nintendo WFC hooks for DS games
+* **[@profi200](https://github.com/profi200)** for the TMIO driver of libn3ds
