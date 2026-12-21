@@ -1,0 +1,46 @@
+# twl_wifi
+
+Modern Wi-Fi (WPA2, and untested WPA) for Nintendo Wi-Fi Connection in DS games, on the 3DS and the DSi. A small
+program runs on the ARM7 next to the game, joins one of the networks from the console's own settings and carries the
+game's Nintendo WFC traffic over that connection.
+
+It is a separate binary that the loaders read from the SD card. If the file is there, modern Wi-Fi is on. If it isn't,
+the loaders start games as before.
+
+| File on the SD card        | Console | Read by |
+| -------------------------- | ------- | ------- |
+| `sd:/_nds/twl_wifi/3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
+| `sd:/_nds/twl_wifi/dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
+
+## Building
+
+Needs devkitARM.
+
+```
+make
+```
+
+Copy `bin/3ds.bin` and `bin/dsi.bin` to `sd:/_nds/twl_wifi/`. Each runs at a fixed address, which is why there is one
+file per console (see `Makefile`).
+
+## Interface
+
+`include/` has what the loaders need: `ds_wifi.h` (the binary's header and the shared state), `ds_wifi_twl.h` (how
+Luma3DS adds it to the 3DS's DS launcher) and `ds_wifi_wl.h` (nds-bootstrap's patch of the game's wireless). Loaders
+keep a copy of these headers. `DSL_MAGIC` doubles as the interface version: a loader ignores a binary with another one,
+so mismatched versions mean no modern Wi-Fi, not a crash.
+
+## Tests
+
+The tests run the real code on a PC against a simulated Wi-Fi chip and router:
+
+```
+cmake -S tests -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
+```
+
+Some optional tests need files that are not part of this repository (game code or the 3DS's DS launcher), see
+`tests/CMakeLists.txt`. Never commit those.
+
+## License
+
+GPL-3.0-or-later, with some files under MIT or Apache-2.0 as their SPDX headers say. See `LICENSE` and `LICENSES/`.

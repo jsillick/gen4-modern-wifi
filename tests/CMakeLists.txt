@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tests of the Wi-Fi core on the PC:
+#   cmake -S tests -B /tmp/tests && cmake --build /tmp/tests && ctest --test-dir /tmp/tests --output-on-failure
+cmake_minimum_required(VERSION 3.20)
+project(ds_wifi_tests LANGUAGES C)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+enable_testing()
+
+get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(INC "${CMAKE_CURRENT_BINARY_DIR}")
+set(WIFI ar6k_boot ar6k_htc ar6k_wmi net wifi wpa wpa_crypto)
+list(TRANSFORM WIFI PREPEND "${ROOT}/source/wifi/")
+list(TRANSFORM WIFI APPEND ".c")
+
+function(add_test_program name)
+	add_executable(${name} ${ARGN})
+	set_target_properties(${name} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+	target_include_directories(${name} PRIVATE "${INC}")
+	# The same for all build types: The checks use assert() and the sanitizers need symbols for line numbers.
+	target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -w)
+	target_compile_definitions(${name} PRIVATE IO_MAP=0x400000000000ull "HOST_NAME=\"Nintendo 3DS\"") # See pc.h
+	if(APPLE)
+		target_compile_definitions(${name} PRIVATE _XOPEN_SOURCE=700 _DARWIN_C_SOURCE) # For ucontext.h
+	endif()
+endfunction()
+
+function(sanitize name)
+	target_compile_options(${name} PRIVATE ${ARGN} -fno-sanitize=alignment)
+	target_link_options(${name} PRIVATE ${ARGN})
+endfunction()
+
+function(extract output input)
+	add_custom_command(OUTPUT "${INC}/${output}"
+		COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/extract.py" "${input}" "${INC}/${output}" ${ARGN}
+		DEPENDS "${input}" "${CMAKE_CURRENT_SOURCE_DIR}/extract.py"
+		VERBATIM
+	)
+endfunction()
+
+# The Wi-Fi code against a simulated chip and router.
+extract(ar6k_sdio.c "${ROOT}/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04 "(IO_MAP + 0x04004C04)")
+list(APPEND WIFI "${INC}/ar6k_sdio.c")
+add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
+
+# When it connects again and what it does without settings.
+extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")
+add_test_program(arm7_test arm7_test.c "${INC}/arm7_main.inc")
+
+# When host.c connects, gives up and goes back to waiting for the game.
+set(HOST_C "${ROOT}/source/arm7/host.c")
+extract(host.inc "${HOST_C}" --defines "(?!REG_)[A-Z_]+ *(\\(|BIT\\()")
+extract(host2.inc "${HOST_C}" "static void callCore" "static void lostConnection" "static void giveUp" "static void connect")
+add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
+
+# Nintendo WFC of DS games over our connection.
+add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c")
+# Its lookups in the real code of games, with DS_ARM7_DIR (see below).
+add_test_program(game_wm_games_test game_wm_games_test.c "${ROOT}/source/wifi/game_net.c")
+
+# The networks of System Settings as the game's WFC connections. With -DDS_ARM7_DIR=<folder of game.arm7 files> it also
+# looks for the functions in the games' code (from ndstool -x game.nds -7 game.arm7, never part of the repository).
+# Files are named by game: D_, P_, PL_, HG_, SS_ (Pokémon Gen 4) must be found.
+set(DS_ARM7_DIR "" CACHE PATH "ARM7 binaries of games for game_nvram_test and game_wm_games_test")
+add_test_program(game_nvram_test game_nvram_test.c)
+
+# How DS games are changed.
+extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX_)" --replace 0x02E00000 "(IO_MAP + 0x02E00000)"
+	"static u32* findVblank"
+	"static bool patchKeysArm" "static bool patchKeysThumb" "static u32 patchKeys" "static bool usesSdk5"
+	"static void writeMirrorCheck" "static u32* patchMirrorCheck")
+add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
+
+foreach(name sim arm7_test host_test launcher_test game_wm_test game_wm_games_test game_nvram_test)
+	target_include_directories(${name} PRIVATE "${ROOT}/include" "${ROOT}/source")
+endforeach()
+foreach(name sim host_test game_wm_test game_wm_games_test game_nvram_test)
+	sanitize(${name} -fsanitize=address,undefined)
+endforeach()
+sanitize(arm7_test -fsanitize=undefined)
+
+add_test(NAME wifi_arm7 COMMAND sim)
+add_test(NAME wifi_arm7_reuse_firmware COMMAND sim reuse)
+add_test(NAME wifi_arm7_damaged_firmware COMMAND sim damaged)
+add_test(NAME wifi_arm7_reuse_firmware_ds_mode COMMAND sim reuse_ds)
+add_test(NAME wifi_arm7_damaged_firmware_ds_mode COMMAND sim damaged_ds)
+add_test(NAME wifi_arm7_game_frames COMMAND sim game)
+# Other security of the router: WPA1 with TKIP or AES, WPA2 with TKIP, WPA2 and WPA1 at the same time. Untested on a console.
+foreach(security wpa1 wpa1_aes wpa2_tkip mixed)
+	add_test(NAME wifi_arm7_${security} COMMAND sim ${security})
+endforeach()
+add_test(NAME reconnect_arm7 COMMAND arm7_test)
+add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
+add_test(NAME host COMMAND host_test)
+add_test(NAME launcher COMMAND launcher_test)
+add_test(NAME game_wfc COMMAND game_wm_test)
+if(DS_ARM7_DIR)
+	add_test(NAME game_nvram COMMAND game_nvram_test "${DS_ARM7_DIR}")
+	add_test(NAME game_wfc_games COMMAND game_wm_games_test "${DS_ARM7_DIR}")
+else()
+	add_test(NAME game_nvram COMMAND game_nvram_test)
+	add_test(NAME game_wfc_games COMMAND game_wm_games_test)
+endif()
+# The finished program.
+add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/header_test.py"
+	"${ROOT}/bin/3ds.bin" "${ROOT}/include")
+set_property(TEST header PROPERTY SKIP_RETURN_CODE 77)
+
+get_property(names DIRECTORY PROPERTY TESTS)
+set_property(TEST ${names} PROPERTY TIMEOUT 60)
+
+# arm9/source/twl_wifi.c of Luma3DS on TwlBg's DS launcher. Only on macOS (CommonCrypto) and only with Luma3DS and a
+# copy of the launcher: -DLUMA_DIR=<Luma3DS> -DTWL_LAUNCHER=<launcher.srl> [-DTWL_LAUNCHER_DEC=<decrypted launcher.srl>]
+set(LUMA_DIR "" CACHE PATH "Luma3DS (jsillick/Luma3DS)")
+set(TWL_LAUNCHER "" CACHE FILEPATH "DS launcher from TwlBg (not part of this repo)")
+set(TWL_LAUNCHER_DEC "" CACHE FILEPATH "The same, decrypted")
+if(APPLE AND TWL_LAUNCHER AND LUMA_DIR)
+	set(STUBS "${CMAKE_CURRENT_BINARY_DIR}/arm9_stubs")
+	foreach(h twl_wifi.h memory.h crypto.h twl_wifi_bin.h)
+		file(WRITE "${STUBS}/${h}" "#include \"${CMAKE_CURRENT_SOURCE_DIR}/twl_wifi_stubs.h\"\n")
+	endforeach()
+	get_filename_component(LUMA "${LUMA_DIR}" ABSOLUTE)
+	add_executable(launcher_patch_test launcher_patch_test.c "${LUMA}/arm9/source/twl_wifi.c")
+	target_include_directories(launcher_patch_test BEFORE PRIVATE "${STUBS}" "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_compile_options(launcher_patch_test PRIVATE -w)
+	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${ROOT}/bin/3ds.bin" ${TWL_LAUNCHER_DEC})
+	set_tests_properties(launcher_patch PROPERTIES SKIP_RETURN_CODE 77)
+endif()
