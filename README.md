@@ -1,6 +1,7 @@
-# twl_wifi
+# gen4-modern-wifi
 
-Modern Wi-Fi (WPA2, and untested WPA) for Nintendo Wi-Fi Connection in DS games, on the 3DS and the DSi. A small
+Modern Wi-Fi (WPA2, and untested WPA) for Nintendo Wi-Fi Connection in Pokémon Gen 4 DS games (Diamond, Pearl,
+Platinum, HeartGold, SoulSilver), on the 3DS and the DSi. A small
 program runs on the ARM7 next to the game, joins one of the networks from the console's own settings and carries the
 game's Nintendo WFC traffic over that connection.
 
