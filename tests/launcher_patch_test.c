@@ -11,11 +11,19 @@
 
 void addTwlWifi(u8 *code, u32 codeSize);
 
-// The file that f_open() opens instead of sdmc:/_nds/gen4-modern-wifi-3ds.bin. NULL: there is none.
-static const char *corePath;
+// The file that f_open() opens instead of sdmc:/_nds/gen4-modern-wifi-3ds.bin, and the text of
+// sdmc:/_nds/wifi_options.ini. NULL: there is none.
+static const char *corePath, *optionsText = "[wifi]\nmodern_wifi = 1\n";
 FRESULT f_open(FIL *file, const char *path, int mode)
 {
 	(void)mode;
+	if(optionsText != NULL && strcmp(path, "sdmc:/_nds/wifi_options.ini") == 0)
+	{
+		*file = tmpfile();
+		fputs(optionsText, *file);
+		rewind(*file);
+		return FR_OK;
+	}
 	if(corePath == NULL || strcmp(path, "sdmc:/_nds/gen4-modern-wifi-3ds.bin") != 0) return FR_NO_FILE;
 	*file = fopen(corePath, "rb");
 	return *file != NULL ? FR_OK : FR_NO_FILE;
@@ -83,6 +91,11 @@ int main(int argc, char **argv)
 	// Without gen4-modern-wifi-3ds.bin, or with the one for the DSi, nothing changes.
 	corePath = NULL; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
 	corePath = argv[3]; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
+	// Nor with Modern Wi-Fi off or without the options file.
+	corePath = argv[2];
+	optionsText = "modern_wifi = 0\n"; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
+	optionsText = NULL; addTwlWifi(code, total); CHECK(memcmp(code, before, total) == 0);
+	optionsText = "modern_wifi = 1\n";
 
 	corePath = argv[2];
 	addTwlWifi(code, total);
