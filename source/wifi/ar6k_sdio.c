@@ -36,6 +36,7 @@
 #define CMD7_SELECT_CARD         (CMD_RESP_R1b  | 7u)
 #define CMD52_IO_RW_DIRECT       (CMD_RESP_R5   | 52u)
 #define CMD53_IO_READ_EXTENDED   (CMD_SEC_SDIO | CMD_DATA_R | CMD_DATA_EN | CMD_RESP_R5 | 53u)
+#define CMD53_IO_WRITE_EXTENDED  (CMD_SEC_SDIO | CMD_DATA_W | CMD_DATA_EN | CMD_RESP_R5 | 53u)
 
 // CMD5.
 #define OCR_READY     (1u<<31)
@@ -221,6 +222,17 @@ u32 AR6K_readBlock(const u8 func, const u32 addr, void *const buf)
 	TMIO_setBuffer(&g_port, buf, 1);
 	const u32 res = TMIO_sendCommand(&g_port, CMD53_IO_READ_EXTENDED,
 	                                 ARG_FUNC(func) | ARG_INC_ADDR | ARG_ADDR(addr) | AR6K_BLOCK_SIZE);
+	if(res != 0) return res;
+
+	return (g_port.resp[0] & R5_ERRORS ? AR6K_ERR_R5 : 0);
+}
+
+u32 AR6K_writeBlock(const u8 func, const u32 addr, const void *const buf)
+{
+	TMIO_setBlockLen(&g_port, AR6K_BLOCK_SIZE);
+	TMIO_setBuffer(&g_port, (void*)buf, 1);
+	const u32 res = TMIO_sendCommand(&g_port, CMD53_IO_WRITE_EXTENDED,
+	                                 ARG_WRITE | ARG_FUNC(func) | ARG_INC_ADDR | ARG_ADDR(addr) | AR6K_BLOCK_SIZE);
 	if(res != 0) return res;
 
 	return (g_port.resp[0] & R5_ERRORS ? AR6K_ERR_R5 : 0);

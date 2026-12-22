@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024 profi200 (libn3ds, https://github.com/profi200/libn3ds)
 // Based on tmio.c of libn3ds. Polls because the interrupts belong to the game.
-// Only supports the WiFi controller of the DSi and reading single blocks.
+// Only supports the WiFi controller of the DSi and reading or writing single blocks.
 
 #include "types.h"
 #include "drivers/tmio.h"
@@ -129,6 +129,24 @@ static u32 readBlock(Tmio *const regs, u32 *buf, const u32 size)
 	return 0;
 }
 
+// The FIFO asks for data when it's empty.
+static u32 writeBlock(Tmio *const regs, const u32 *buf, const u32 size)
+{
+	const u32 start = getMs();
+	while((regs->sd_fifo32_cnt & FIFO32_NOT_EMPTY) != 0)
+	{
+		const u32 err = getStatus(regs) & STATUS_MASK_ERR;
+		if(err != 0) return err;
+		if(getMs() - start > TIMEOUT_MS) return STATUS_ERR_DATA_TIMEOUT;
+		coPoll();
+	}
+
+	vu32 *const fifo = getTmioFifo(regs);
+	for(u32 i = 0; i < size / 4; i++) *fifo = buf[i];
+
+	return 0;
+}
+
 u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 {
 	coPoll();
@@ -149,7 +167,8 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 	port->resp[0] = regs->sd_resp[0];
 	if(err == 0 && (cmd & CMD_DATA_EN) != 0)
 	{
-		err = readBlock(regs, (u32*)port->buf, port->sd_blocklen);
+		if((cmd & CMD_DATA_R) != 0) err = readBlock(regs, (u32*)port->buf, port->sd_blocklen);
+		else                        err = writeBlock(regs, (const u32*)port->buf, port->sd_blocklen);
 		if(err == 0) err = waitStatus(regs, STATUS_DATA_END);
 	}
 

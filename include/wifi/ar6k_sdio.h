@@ -59,6 +59,8 @@ u32 AR6K_write8(const u8 func, const u32 addr, const u8 val);
 // Multi byte access with incrementing address (CMD53 byte mode, 1 block).
 // buf must be AR6K_BLOCK_SIZE bytes big.
 u32 AR6K_readBlock(const u8 func, const u32 addr, void *const buf);
+// The same for writing. buf must be 4 bytes aligned.
+u32 AR6K_writeBlock(const u8 func, const u32 addr, const void *const buf);
 
 // Little endian function 1 register access.
 u32 AR6K_readReg32(const u32 addr, u32 *const out);

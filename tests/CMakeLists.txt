@@ -86,6 +86,7 @@ add_test(NAME wifi_arm7_damaged_firmware COMMAND sim damaged)
 add_test(NAME wifi_arm7_reuse_firmware_ds_mode COMMAND sim reuse_ds)
 add_test(NAME wifi_arm7_damaged_firmware_ds_mode COMMAND sim damaged_ds)
 add_test(NAME wifi_arm7_game_frames COMMAND sim game)
+add_test(NAME wifi_arm7_byte_writes COMMAND sim bytes) # Falls back to writing byte by byte.
 # Other security of the router: WPA1 with TKIP or AES, WPA2 with TKIP, WPA2 and WPA1 at the same time. Untested on a console.
 foreach(security wpa1 wpa1_aes wpa2_tkip mixed)
 	add_test(NAME wifi_arm7_${security} COMMAND sim ${security})

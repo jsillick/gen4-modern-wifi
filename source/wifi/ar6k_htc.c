@@ -74,10 +74,56 @@ static u32 paddedSize(const u32 size)
 	return (size + AR6K_BLOCK_SIZE - 1) & ~(AR6K_BLOCK_SIZE - 1);
 }
 
-static u32 writeBytes(u32 *const addr, const void *const data, const u32 size)
+// Frames go to the mailbox in blocks, one command each. Byte by byte takes a command per byte, which made a big packet
+// take several frames and delayed everything behind it. Byte by byte stays in case a chip doesn't take blocks.
+static bool g_bytesOnly = false;
+
+typedef struct
 {
-	const u8 *const data8 = (const u8*)data;
-	for(u32 i = 0; i < size; i++) TRY(AR6K_write8(1, (*addr)++, data8[i]));
+	const u8 *part[3];
+	u32 partSize[3];
+} FrameParts;
+
+// The next size bytes of the frame, zeros after its end.
+static void copyParts(FrameParts *const parts, u8 *out, u32 size)
+{
+	for(u32 i = 0; i < 3 && size > 0; i++)
+	{
+		const u32 n = (parts->partSize[i] < size ? parts->partSize[i] : size);
+		memcpy(out, parts->part[i], n);
+		parts->part[i]     += n;
+		parts->partSize[i] -= n;
+		out  += n;
+		size -= n;
+	}
+	memset(out, 0, size);
+}
+
+static u32 writeFrame(FrameParts parts, const u32 paddedTotal)
+{
+	alignas(4) static u8 block[AR6K_BLOCK_SIZE];
+	u32 addr = MBOX0_END - paddedTotal;
+	if(!g_bytesOnly)
+	{
+		const FrameParts start = parts;
+		u32 res = 0;
+		for(u32 a = addr; a < MBOX0_END && res == 0; a += AR6K_BLOCK_SIZE)
+		{
+			copyParts(&parts, block, AR6K_BLOCK_SIZE);
+			res = AR6K_writeBlock(1, a, block);
+		}
+		if(res == 0) return 0;
+
+		// Nothing counts until the last byte of the mailbox is written, so starting again is fine.
+		g_bytesOnly = true;
+		parts = start;
+	}
+
+	while(addr < MBOX0_END)
+	{
+		copyParts(&parts, block, 1);
+		TRY(AR6K_write8(1, addr++, block[0]));
+	}
 
 	return 0;
 }
@@ -86,11 +132,8 @@ static u32 sendFrame(const u8 endpoint, const u8 flags, const void *const head, 
                      const void *const data, const u32 dataSize)
 {
 	const FrameHeader header = {endpoint, flags, headSize + dataSize, 0, 0};
-	u32 addr = MBOX0_END - paddedSize(sizeof(header) + headSize + dataSize);
-	TRY(writeBytes(&addr, &header, sizeof(header)));
-	TRY(writeBytes(&addr, head, headSize));
-	TRY(writeBytes(&addr, data, dataSize));
-	while(addr < MBOX0_END) TRY(AR6K_write8(1, addr++, 0));
+	const FrameParts parts = {{(const u8*)&header, (const u8*)head, (const u8*)data}, {sizeof(header), headSize, dataSize}};
+	TRY(writeFrame(parts, paddedSize(sizeof(header) + headSize + dataSize)));
 
 	u8 err;
 	TRY(AR6K_read8(1, REG_ERROR_INT_STATUS, &err));

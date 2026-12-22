@@ -358,6 +358,8 @@ static void wr(u32 a, u8 v)
 	else if(a >= 0x800 && a < 0x1000 && running) { static u32 first = 0; if(first == 0) first = a; tx[a] = v; if(a == 0xFFF) { if(first % 128) FAIL("tx start %X", first); const u32 f = first; first = 0; fromHost(&tx[f]); } }
 	else FAIL("write %X", a);
 }
+static bool noBlockWrites; // A chip that only takes bytes.
+static u32 blockWrites;
 bool TMIO_present(void) { return true; }
 void TMIO_init(void) {}
 void TMIO_deinit(void) {}
@@ -388,6 +390,14 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 			return 0;
 		case 53:
 			if(func0[7] != 0x82 || func0[0x110] != 128) FAIL("bus not set up");
+			if(arg>>31) // Writes, 128 bytes at increasing addresses.
+			{
+				if((arg & 0x1FF) != 128 || !(arg & 1u<<26) || (cmd & CMD_DATA_R)) FAIL("block write %X", arg);
+				if(noBlockWrites) return STATUS_ERR_DATA_TIMEOUT;
+				blockWrites++;
+				for(u32 i = 0; i < 128; i++) wr(a + i, ((const u8*)port->buf)[i]);
+				port->resp[0] = 0x1000; return 0;
+			}
 			memcpy(port->buf, &queue[qHead % 512].data[a - (0x1000 - queue[qHead % 512].size)], 128);
 			if(a == 0x1000 - 128) qHead++;
 			port->resp[0] = 0x1000; return 0;
@@ -427,7 +437,8 @@ static void connectOk(void)
 int main(int argc, char **argv)
 {
 	aesInit();
-	const char *const mode = argc > 1 ? argv[1] : "";
+	const char *mode = argc > 1 ? argv[1] : "";
+	if(strcmp(mode, "bytes") == 0) { noBlockWrites = true; mode = ""; }
 	setSecurity(mode);
 	// Known answers. RFC 2104 and the RC4 test vector.
 	u8 h[20]; hmacMd5("\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B", 16, "Hi There", 8, h);
@@ -540,5 +551,6 @@ int main(int argc, char **argv)
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
 	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
+	CHECK(noBlockWrites ? blockWrites == 0 : blockWrites > 0);
 	printf("OK\n"); return 0;
 }
