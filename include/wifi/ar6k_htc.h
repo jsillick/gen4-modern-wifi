@@ -57,6 +57,9 @@ u32 AR6K_htcStart(void);
 u8 AR6K_htcGetEndpoint(const Ar6kService service);
 
 // Sends 2 buffers as one packet. May receive and drop packets while waiting for credits.
+// Whether AR6K_htcSend() can send without waiting. While it waits for credits, it throws away what it receives.
+bool AR6K_htcCanSend(void);
+
 u32 AR6K_htcSend(const u8 endpoint, const void *const head, const u32 headSize,
                  const void *const data, const u32 dataSize);
 

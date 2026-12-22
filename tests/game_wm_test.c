@@ -31,6 +31,8 @@ static const u8 MAC[6] = {0x34, 1, 2, 3, 4, 5};
 bool wifiGetAp(Ar6kAp *const out) { if(g_apValid) *out = g_ap; return g_apValid; }
 const u8* wifiGetMac(void) { return MAC; }
 static u8 sentDst[6], sentData[1600]; static u32 sentType, sentSize, sends;
+static bool noCredits; // The chip has no room for frames.
+bool AR6K_htcCanSend(void) { return !noCredits; }
 u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const u32 size)
 {
 	memcpy(sentDst, dst, 6); sentType = type; sentSize = size; memcpy(sentData, data, size); sends++; return 0;
@@ -148,6 +150,8 @@ int main(void)
 	memcpy(DATA, llc, sizeof(llc)); msgWords(WM_APIID_SET_DCF_DATA, 0, 0, (u32)GN_ADDR(DATA), sizeof(llc));
 	memcpy(MSG + DCFDATA_destAdr, g_ap.bssid, 6); numResults = 0; hSetDcfData(MSG);
 	CHECK(numResults == 1 && r16(results[0]) == WM_APIID_SET_DCF_DATA && r16(results[0] + 2) == 0);
+	noCredits = true; CHECK(gameNetSend() == 0 && sends == 0); // Waits for credits instead of throwing frames away.
+	noCredits = false;
 	CHECK(gameNetSend() == 0 && sends == 1 && sentType == 0x800 && sentSize == 4 && memcmp(sentData, llc + 8, 4) == 0);
 	CHECK(memcmp(sentDst, g_ap.bssid, 6) == 0);
 	DATA[0] = 0; hSetDcfData(MSG); CHECK(gameNetSend() == 0 && sends == 1); // Not LLC: Dropped.

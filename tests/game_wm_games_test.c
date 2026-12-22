@@ -28,6 +28,7 @@ static u16 fifoCnt;
 DswShared g_shared;
 bool wifiGetAp(Ar6kAp *const out) { (void)out; return false; }
 const u8* wifiGetMac(void) { static const u8 mac[6]; return mac; }
+bool AR6K_htcCanSend(void) { return true; }
 u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const u32 size)
 {
 	(void)dst; (void)type; (void)data; (void)size; return 0;

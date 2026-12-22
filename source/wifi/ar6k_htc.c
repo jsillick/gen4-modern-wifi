@@ -199,6 +199,11 @@ u32 AR6K_htcReceive(Ar6kPacket *const packet, const u32 timeoutMs)
 	return 0;
 }
 
+bool AR6K_htcCanSend(void)
+{
+	return g_credits != 0;
+}
+
 u32 AR6K_htcSend(const u8 endpoint, const void *const head, const u32 headSize,
                  const void *const data, const u32 dataSize)
 {

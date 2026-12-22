@@ -9,8 +9,9 @@
 #include "types.h"
 #include "wifi/game_net.h"
 #include "wifi/net.h"
+#include "wifi/ar6k_htc.h"
 
-#define MAX_SENDS         (2u) // Per update. Each one takes a while because it's written byte by byte.
+#define MAX_SENDS         (16u) // Per update. Trades and battles send dozens of small frames each second.
 #define WRAP              (0xFFFFu) // In GameFrame.size: The next frame is at the start of the buffer.
 
 typedef struct
@@ -115,7 +116,9 @@ u32 gameNetSend(void)
 	for(u32 i = 0; i < MAX_SENDS && g_enabled; i++)
 	{
 		const GameFrame *const frame = ringPeek(&g_tx);
-		if(frame == NULL) break;
+		// Without credits sending would wait and throw away the frames for the game. The chip gives them back with the
+		// next frames it sends us, so the rest waits for the next update.
+		if(frame == NULL || !AR6K_htcCanSend()) break;
 		const u32 res = AR6K_wmiSend(frame->dst, frame->type, frame->data, frame->size);
 		ringPop(&g_tx);
 		if(res != 0) return res;
