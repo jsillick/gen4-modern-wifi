@@ -290,12 +290,14 @@ static void coMain(void)
 #define IDLE_LINES           (200u)  // At most per halt. Less than a frame, see elapsedLines().
 #define IDLE_UPDATES         (8u)    // At most per halt, as long as each one moves frames.
 #define SHARED_LINES         (8u)    // For the host while we also get the spare time.
+// And for some time after it: The game is busy for a moment then, for example while saving after a trade, and longer
+// runs with interrupts off can be heard.
+#define SHARED_FRAMES        (180u)
 #define CPSR_IRQ_OFF         (1u<<7)
 
 static u32 g_veneers[MAX_VENEERS]; // Addresses of the words with the halt's address.
 static u32 g_numVeneers = 0, g_halt = 0, g_idlePos = WRAM_START;
-static volatile u32 g_idleRuns = 0;
-static u32 g_idleRunsSeen = 0;
+static volatile u32 g_idleRuns = 0, g_idleFrame = 0;
 
 // The halt of the game's ARM7 code: Thumb "swi 6; bx lr", between the same for swi 5 and 7.
 static bool isHalt(const u32 addr)
@@ -352,6 +354,7 @@ void coIdle(void)
 	{
 		g_inRun = true;
 		g_idleRuns++;
+		g_idleFrame = g_shared.frames;
 		g_startLine = REG_VCOUNT;
 		g_budget    = IDLE_LINES;
 		for(u32 i = 0; i < IDLE_UPDATES; i++)
@@ -384,8 +387,8 @@ void run(uint32_t lines)
 	// The host may still give the time for connecting in the first frame after the connection is up.
 	if(g_shared.connected)
 	{
-		const u32 max = (g_idleRuns != g_idleRunsSeen ? SHARED_LINES : CONNECTED_MAX_LINES);
-		g_idleRunsSeen = g_idleRuns;
+		const bool shared = g_idleRuns != 0 && g_shared.frames - g_idleFrame < SHARED_FRAMES;
+		const u32 max = (shared ? SHARED_LINES : CONNECTED_MAX_LINES);
 		g_budget = (lines < max ? lines : max);
 		checkIdle();
 	}

@@ -163,8 +163,9 @@ int main(int argc, char **argv)
 	g_busyUpdates = 3; updates = g_updates; coIdle(); CHECK(g_halts == 2 && g_updates == updates + 4);
 	g_busyUpdates = 100; updates = g_updates; coIdle(); CHECK(g_updates == updates + IDLE_UPDATES);
 	g_busyUpdates = 0;
-	// The host's runs are short then, and long again without spare time.
-	frames(1); CHECK(g_budget == SHARED_LINES); frames(1); CHECK(g_budget == 20);
+	// The host's runs are short then, and long again after some time without spare time.
+	frames(1); CHECK(g_budget == SHARED_LINES); frames(SHARED_FRAMES - 3); CHECK(g_budget == SHARED_LINES);
+	frames(2); CHECK(g_budget == 20);
 	// An interrupt in the spare time only counts frames.
 	g_interrupt = true; updates = g_updates; coIdle(); CHECK(!g_interrupt && g_updates == updates + 1);
 	// Interrupts off: Only the halt.
