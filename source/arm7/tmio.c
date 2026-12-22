@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024 profi200 (libn3ds, https://github.com/profi200/libn3ds)
 // Based on tmio.c of libn3ds. Polls because the interrupts belong to the game.
-// Only supports the WiFi controller of the DSi and reading or writing single blocks.
+// Only supports the WiFi controller of the DSi.
 
 #include "types.h"
 #include "drivers/tmio.h"
@@ -159,7 +159,11 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 	setPort(regs, port);
 	write32(&regs->sd_arg, arg);
 	regs->sd_blockcount = port->blocks;
-	if((cmd & CMD_DATA_EN) != 0) regs->sd_fifo32_cnt = FIFO32_CLEAR | FIFO32_EN;
+	if((cmd & CMD_DATA_EN) != 0)
+	{
+		regs->sd_blockcount32 = port->blocks;
+		regs->sd_fifo32_cnt   = FIFO32_CLEAR | FIFO32_EN;
+	}
 	regs->sd_cmd        = cmd; // Start.
 
 	// Response and data end are also set on errors.
@@ -167,8 +171,12 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 	port->resp[0] = regs->sd_resp[0];
 	if(err == 0 && (cmd & CMD_DATA_EN) != 0)
 	{
-		if((cmd & CMD_DATA_R) != 0) err = readBlock(regs, (u32*)port->buf, port->sd_blocklen);
-		else                        err = writeBlock(regs, (const u32*)port->buf, port->sd_blocklen);
+		u32 *buf = (u32*)port->buf;
+		for(u32 i = 0; i < port->blocks && err == 0; i++, buf += port->sd_blocklen / 4)
+		{
+			if((cmd & CMD_DATA_R) != 0) err = readBlock(regs, buf, port->sd_blocklen);
+			else                        err = writeBlock(regs, buf, port->sd_blocklen);
+		}
 		if(err == 0) err = waitStatus(regs, STATUS_DATA_END);
 	}
 

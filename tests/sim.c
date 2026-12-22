@@ -359,7 +359,8 @@ static void wr(u32 a, u8 v)
 	else FAIL("write %X", a);
 }
 static bool noBlockWrites; // A chip that only takes bytes.
-static u32 blockWrites;
+static bool noMultiBlocks; // A chip that only takes one block per command.
+static u32 blockWrites, multiBlocks;
 bool TMIO_present(void) { return true; }
 void TMIO_init(void) {}
 void TMIO_deinit(void) {}
@@ -390,17 +391,26 @@ u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 			return 0;
 		case 53:
 			if(func0[7] != 0x82 || func0[0x110] != 128) FAIL("bus not set up");
-			if(arg>>31) // Writes, 128 bytes at increasing addresses.
+		{
+			// At increasing addresses: 128 bytes in byte mode, or blocks of 128 in block mode.
+			const bool blockMode = (arg & 1u<<27) != 0;
+			const u32 bytes = (blockMode ? (arg & 0x1FF) * 128 : arg & 0x1FF);
+			if(!(arg & 1u<<26) || (blockMode ? bytes < 256 || !(cmd & CMD_MULTI_DATA) || port->blocks * 128 != bytes
+			                                 : bytes != 128 || (cmd & CMD_MULTI_DATA) || port->blocks != 1)
+			|| port->sd_blocklen != 128 || ((arg>>31) != 0) == ((cmd & CMD_DATA_R) != 0)) FAIL("CMD53 %X %X", cmd, arg);
+			if(blockMode && noMultiBlocks) return STATUS_ERR_DATA_TIMEOUT;
+			multiBlocks += blockMode;
+			if(arg>>31) // Writes.
 			{
-				if((arg & 0x1FF) != 128 || !(arg & 1u<<26) || (cmd & CMD_DATA_R)) FAIL("block write %X", arg);
 				if(noBlockWrites) return STATUS_ERR_DATA_TIMEOUT;
 				blockWrites++;
-				for(u32 i = 0; i < 128; i++) wr(a + i, ((const u8*)port->buf)[i]);
+				for(u32 i = 0; i < bytes; i++) wr(a + i, ((const u8*)port->buf)[i]);
 				port->resp[0] = 0x1000; return 0;
 			}
-			memcpy(port->buf, &queue[qHead % 512].data[a - (0x1000 - queue[qHead % 512].size)], 128);
-			if(a == 0x1000 - 128) qHead++;
+			memcpy(port->buf, &queue[qHead % 512].data[a - (0x1000 - queue[qHead % 512].size)], bytes);
+			if(a + bytes == 0x1000) qHead++;
 			port->resp[0] = 0x1000; return 0;
+		}
 	}
 	FAIL("cmd %d", cmd & 63);
 }
@@ -438,7 +448,8 @@ int main(int argc, char **argv)
 {
 	aesInit();
 	const char *mode = argc > 1 ? argv[1] : "";
-	if(strcmp(mode, "bytes") == 0) { noBlockWrites = true; mode = ""; }
+	if(strcmp(mode, "bytes") == 0) { noBlockWrites = true; noMultiBlocks = true; mode = ""; }
+	if(strcmp(mode, "single") == 0) { noMultiBlocks = true; mode = ""; }
 	setSecurity(mode);
 	// Known answers. RFC 2104 and the RC4 test vector.
 	u8 h[20]; hmacMd5("\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B", 16, "Hi There", 8, h);
@@ -552,5 +563,6 @@ int main(int argc, char **argv)
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
 	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
 	CHECK(noBlockWrites ? blockWrites == 0 : blockWrites > 0);
+	CHECK(noMultiBlocks ? multiBlocks == 0 : multiBlocks > 0);
 	printf("OK\n"); return 0;
 }

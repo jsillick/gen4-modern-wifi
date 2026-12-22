@@ -45,6 +45,7 @@
 // CMD52/53.
 #define ARG_WRITE     (1u<<31)
 #define ARG_FUNC(f)   ((u32)(f)<<28)
+#define ARG_BLOCKS    (1u<<27)
 #define ARG_INC_ADDR  (1u<<26)
 #define ARG_ADDR(a)   (((a) & 0x1FFFFu)<<9)
 // Error, invalid function, out of range. Bits 14-15 are about the previous command so ignore them.
@@ -216,26 +217,28 @@ u32 AR6K_write8(const u8 func, const u32 addr, const u8 val)
 	return (g_port.resp[0] & R5_ERRORS ? AR6K_ERR_R5 : 0);
 }
 
-u32 AR6K_readBlock(const u8 func, const u32 addr, void *const buf)
+// One block in byte mode, more in block mode (the block size of the function is AR6K_BLOCK_SIZE, see
+// AR6K_sdioSetupBus()).
+static u32 transferBlocks(const u16 cmd, u32 arg, void *const buf, const u32 blocks)
 {
 	TMIO_setBlockLen(&g_port, AR6K_BLOCK_SIZE);
-	TMIO_setBuffer(&g_port, buf, 1);
-	const u32 res = TMIO_sendCommand(&g_port, CMD53_IO_READ_EXTENDED,
-	                                 ARG_FUNC(func) | ARG_INC_ADDR | ARG_ADDR(addr) | AR6K_BLOCK_SIZE);
+	TMIO_setBuffer(&g_port, buf, blocks);
+	arg |= (blocks == 1 ? AR6K_BLOCK_SIZE : ARG_BLOCKS | blocks);
+	const u32 res = TMIO_sendCommand(&g_port, (blocks == 1 ? cmd : cmd | CMD_MULTI_DATA), arg);
 	if(res != 0) return res;
 
 	return (g_port.resp[0] & R5_ERRORS ? AR6K_ERR_R5 : 0);
 }
 
-u32 AR6K_writeBlock(const u8 func, const u32 addr, const void *const buf)
+u32 AR6K_readBlocks(const u8 func, const u32 addr, void *const buf, const u32 blocks)
 {
-	TMIO_setBlockLen(&g_port, AR6K_BLOCK_SIZE);
-	TMIO_setBuffer(&g_port, (void*)buf, 1);
-	const u32 res = TMIO_sendCommand(&g_port, CMD53_IO_WRITE_EXTENDED,
-	                                 ARG_WRITE | ARG_FUNC(func) | ARG_INC_ADDR | ARG_ADDR(addr) | AR6K_BLOCK_SIZE);
-	if(res != 0) return res;
+	return transferBlocks(CMD53_IO_READ_EXTENDED, ARG_FUNC(func) | ARG_INC_ADDR | ARG_ADDR(addr), buf, blocks);
+}
 
-	return (g_port.resp[0] & R5_ERRORS ? AR6K_ERR_R5 : 0);
+u32 AR6K_writeBlocks(const u8 func, const u32 addr, const void *const buf, const u32 blocks)
+{
+	return transferBlocks(CMD53_IO_WRITE_EXTENDED, ARG_WRITE | ARG_FUNC(func) | ARG_INC_ADDR | ARG_ADDR(addr),
+	                      (void*)buf, blocks);
 }
 
 u32 AR6K_readReg32(const u32 addr, u32 *const out)

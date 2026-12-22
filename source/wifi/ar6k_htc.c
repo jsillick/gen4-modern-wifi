@@ -74,9 +74,31 @@ static u32 paddedSize(const u32 size)
 	return (size + AR6K_BLOCK_SIZE - 1) & ~(AR6K_BLOCK_SIZE - 1);
 }
 
-// Frames go to the mailbox in blocks, one command each. Byte by byte takes a command per byte, which made a big packet
-// take several frames and delayed everything behind it. Byte by byte stays in case a chip doesn't take blocks.
+// Frames go to and come from the mailbox in one command. Each command takes a while, so a command per block limited us
+// to about 195 big frames per second, and a command per byte made a big packet take several frames. In case a chip
+// doesn't take that, the fallbacks are a command per block and, for writes, per byte.
+static bool g_singleBlocks = false;
 static bool g_bytesOnly = false;
+#define MAX_SEND_SIZE ((sizeof(FrameHeader) + AR6K_HTC_MAX_SEND + AR6K_BLOCK_SIZE - 1) & ~(AR6K_BLOCK_SIZE - 1))
+alignas(4) static u8 g_txBuf[MAX_SEND_SIZE];
+
+static u32 transferFrame(const bool write, const u32 addr, u8 *const buf, const u32 size)
+{
+	const u32 blocks = size / AR6K_BLOCK_SIZE;
+	if(!g_singleBlocks && blocks > 1)
+	{
+		const u32 res = (write ? AR6K_writeBlocks(1, addr, buf, blocks) : AR6K_readBlocks(1, addr, buf, blocks));
+		if(res == 0) return 0;
+		// Nothing counts until the last byte of the mailbox is reached, so starting again is fine.
+		g_singleBlocks = true;
+	}
+	for(u32 i = 0; i < size; i += AR6K_BLOCK_SIZE)
+	{
+		if(write) TRY(AR6K_writeBlocks(1, addr + i, buf + i, 1));
+		else      TRY(AR6K_readBlocks(1, addr + i, buf + i, 1));
+	}
+	return 0;
+}
 
 typedef struct
 {
@@ -101,28 +123,22 @@ static void copyParts(FrameParts *const parts, u8 *out, u32 size)
 
 static u32 writeFrame(FrameParts parts, const u32 paddedTotal)
 {
-	alignas(4) static u8 block[AR6K_BLOCK_SIZE];
+	if(paddedTotal > MAX_SEND_SIZE) return AR6K_ERR_PROTOCOL;
 	u32 addr = MBOX0_END - paddedTotal;
 	if(!g_bytesOnly)
 	{
 		const FrameParts start = parts;
-		u32 res = 0;
-		for(u32 a = addr; a < MBOX0_END && res == 0; a += AR6K_BLOCK_SIZE)
-		{
-			copyParts(&parts, block, AR6K_BLOCK_SIZE);
-			res = AR6K_writeBlock(1, a, block);
-		}
-		if(res == 0) return 0;
+		copyParts(&parts, g_txBuf, paddedTotal);
+		if(transferFrame(true, addr, g_txBuf, paddedTotal) == 0) return 0;
 
-		// Nothing counts until the last byte of the mailbox is written, so starting again is fine.
 		g_bytesOnly = true;
 		parts = start;
 	}
 
 	while(addr < MBOX0_END)
 	{
-		copyParts(&parts, block, 1);
-		TRY(AR6K_write8(1, addr++, block[0]));
+		copyParts(&parts, g_txBuf, 1);
+		TRY(AR6K_write8(1, addr++, g_txBuf[0]));
 	}
 
 	return 0;
@@ -177,8 +193,7 @@ u32 AR6K_htcReceive(Ar6kPacket *const packet, const u32 timeoutMs)
 	const u32 frameSize = paddedSize(sizeof(FrameHeader) + (lookahead>>16));
 	if((lookahead & 0xFFu) >= NUM_ENDPOINTS || frameSize > MAX_FRAME_SIZE) return AR6K_ERR_PROTOCOL;
 
-	for(u32 i = 0; i < frameSize; i += AR6K_BLOCK_SIZE)
-		TRY(AR6K_readBlock(1, MBOX0_END - frameSize + i, &g_rxBuf[i]));
+	TRY(transferFrame(false, MBOX0_END - frameSize, g_rxBuf, frameSize));
 	if(memcmp(g_rxBuf, &lookahead, 4) != 0) return AR6K_ERR_PROTOCOL;
 
 	const FrameHeader *const header = (const FrameHeader*)g_rxBuf;
