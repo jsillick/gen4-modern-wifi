@@ -36,6 +36,13 @@ u32 AR6K_wmiSend(const u8 dst[6], const u16 type, const void *const data, const 
 
 #include "../source/arm7/game_wm.c"
 
+// The search for the halt of main.c.
+#define IDLE_PTR(addr)   GN_PTR(addr)
+#define IDLE_ADDR(func)  ((u32)(uintptr_t)(func))
+static void coIdle(void) {}
+static u32 g_veneers[4], g_numVeneers, g_halt, g_idlePos;
+#include "idle.inc"
+
 #define CHECK(x) do { if(!(x)) { printf("check failed: %s (line %d)\n", #x, __LINE__); exit(1); } } while(0)
 
 #define ARM7_BASE  (0x02380000u)
@@ -129,8 +136,14 @@ static bool checkGame(const char *const name, const u8 *const bin, const u32 siz
 	CHECK(g_bufferPtr != NULL && g_mutex != NULL); // Also found the buffer for reports in interrupts.
 	CHECK(((GnWord)GN_ADDR(g_getBuffer) & 3) == 0 && ((GnWord)GN_ADDR(g_returnResult) & 1) == 0);
 	CHECK((GN_ADDR(g_busy) & 0xFF7FFFFF) == 0x027FFF96);
-	printf("%s: table %08X, Disable %08X, buffer %08X, answer %08X\n", name, table,
-	       (u32)g_orig[WM_APIID_DISABLE], (u32)GN_ADDR(g_getBuffer), (u32)GN_ADDR(g_returnResult));
+
+	// The halt in the ARM7 main loop.
+	g_numVeneers = 0; g_halt = 0; g_idlePos = WRAM_START;
+	for(u32 i = 0; i < 30; i++) checkIdle();
+	CHECK(g_numVeneers >= 1 && *(const u32*)GN_PTR(g_veneers[0]) == IDLE_ADDR(coIdle));
+
+	printf("%s: table %08X, Disable %08X, buffer %08X, answer %08X, halt %08X (%u veneers)\n", name, table,
+	       (u32)g_orig[WM_APIID_DISABLE], (u32)GN_ADDR(g_getBuffer), (u32)GN_ADDR(g_returnResult), g_halt, g_numVeneers);
 	return true;
 }
 

@@ -45,7 +45,8 @@ list(APPEND WIFI "${INC}/ar6k_sdio.c")
 add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
 
 # When it connects again and what it does without settings.
-extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)")
+extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)"
+	--replace 0x04000208 "(IO_MAP + 0x04000208)")
 add_test_program(arm7_test arm7_test.c "${INC}/arm7_main.inc")
 
 # When host.c connects, gives up and goes back to waiting for the game.
@@ -57,7 +58,10 @@ add_test_program(host_test host_test.c "${INC}/host.inc" "${INC}/host2.inc")
 # Nintendo WFC of DS games over our connection.
 add_test_program(game_wm_test game_wm_test.c "${ROOT}/source/wifi/game_net.c")
 # Its lookups in the real code of games, with DS_ARM7_DIR (see below).
-add_test_program(game_wm_games_test game_wm_games_test.c "${ROOT}/source/wifi/game_net.c")
+# And the halt that gives the core the game's spare time (main.c).
+extract(idle.inc "${ROOT}/source/arm7/main.c" --defines "(WRAM_|VENEER_|MAX_VENEERS|IDLE_SCAN_WORDS)"
+	"static bool isHalt" "static void checkIdle")
+add_test_program(game_wm_games_test game_wm_games_test.c "${ROOT}/source/wifi/game_net.c" "${INC}/idle.inc")
 
 # The networks of System Settings as the game's WFC connections. With -DDS_ARM7_DIR=<folder of game.arm7 files> it also
 # looks for the functions in the games' code (from ndstool -x game.nds -7 game.arm7, never part of the repository).

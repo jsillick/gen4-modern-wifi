@@ -20,3 +20,11 @@ coSwitch:
     mov sp, r1
     pop {r4-r11, lr}
     bx lr
+
+@ u32 coGetCpsr(void)
+    .global coGetCpsr
+    .type coGetCpsr, %function
+    .align 2
+coGetCpsr:
+    mrs r0, cpsr
+    bx lr

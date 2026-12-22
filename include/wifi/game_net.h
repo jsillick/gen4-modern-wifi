@@ -45,8 +45,16 @@ bool gameNetQueue(const u8 dst[6], const u16 type, const void *const data, const
 const GameFrame* gameNetPeek(void);
 void gameNetPop(void);
 
+// Frames received for the game plus frames sent for it. The core keeps running in the game's spare time while this
+// changes (see coIdle() in main.c).
+u32 gameNetMoved(void);
+
 // ARM7 only, see game_wm.c. Called by the host once per frame and after each run(), see DswShared.netCheck.
 void gameNetCheck(void);
+
+// ARM7 only: Gives the next received frame to the game if it can take it. With interrupts off. Also part of
+// gameNetCheck().
+void gameNetDeliver(void);
 
 #ifdef __cplusplus
 } // extern "C"

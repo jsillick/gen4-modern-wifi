@@ -920,6 +920,11 @@ static void deliver(void)
 	gameNetPop();
 }
 
+void gameNetDeliver(void)
+{
+	if(g_status != NULL) deliver();
+}
+
 void gameNetCheck(void)
 {
 #ifndef GN_TEST

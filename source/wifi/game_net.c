@@ -19,13 +19,18 @@ typedef struct
 	u8 *buf;
 	u32 bytes;
 	volatile u32 in, out; // Only ever increased. Positions are these modulo bytes.
+	// gameNetEnable() can run in the middle of the reader, which then may still be working with a frame. So only the
+	// reader moves its position: To flushTo, once it sees a new count of flushes.
+	volatile u32 flushTo, flushes;
+	u32 flushed;
 } Ring;
 
 static u32 g_rxBuf[GAME_NET_RX_BYTES / 4];
 static u32 g_txBuf[GAME_NET_TX_BYTES / 4];
-static Ring g_rx = {(u8*)g_rxBuf, GAME_NET_RX_BYTES, 0, 0};
-static Ring g_tx = {(u8*)g_txBuf, GAME_NET_TX_BYTES, 0, 0};
+static Ring g_rx = {(u8*)g_rxBuf, GAME_NET_RX_BYTES, 0, 0, 0, 0, 0};
+static Ring g_tx = {(u8*)g_txBuf, GAME_NET_TX_BYTES, 0, 0, 0, 0, 0};
 static volatile bool g_enabled = false;
+static u32 g_moved = 0; // Frames, see gameNetMoved().
 
 static_assert((GAME_NET_RX_BYTES & (GAME_NET_RX_BYTES - 1)) == 0, "Error: GAME_NET_RX_BYTES must be a power of 2!");
 static_assert((GAME_NET_TX_BYTES & (GAME_NET_TX_BYTES - 1)) == 0, "Error: GAME_NET_TX_BYTES must be a power of 2!");
@@ -81,13 +86,36 @@ static void ringPop(Ring *const ring)
 	ring->out += frameBytes(frame->size);
 }
 
+static void askFlush(Ring *const ring)
+{
+	ring->flushTo = ring->in;
+	BARRIER();
+	ring->flushes++;
+}
+
+// By the reader before it looks at the queue.
+static void flushIfAsked(Ring *const ring)
+{
+	const u32 flushes = ring->flushes;
+	if(flushes == ring->flushed) return;
+	ring->flushed = flushes;
+	BARRIER();
+	// Never back to frames that are already gone.
+	if((s32)(ring->flushTo - ring->out) > 0) ring->out = ring->flushTo;
+}
+
 void gameNetEnable(const bool on)
 {
-	// The readers check this first, so they never see the half emptied queues.
+	// The writers check this first, so nothing new gets in while the queues are emptied.
 	g_enabled = false;
-	g_rx.out = g_rx.in;
-	g_tx.out = g_tx.in;
+	askFlush(&g_rx);
+	askFlush(&g_tx);
 	g_enabled = on;
+}
+
+u32 gameNetMoved(void)
+{
+	return g_moved;
 }
 
 bool gameNetEnabled(void)
@@ -109,18 +137,24 @@ void gameNetHandle(const Ar6kEthPacket *const packet)
 	frame->size = packet->size;
 	memcpy(frame->data, packet->data, packet->size);
 	ringPush(&g_rx, advance);
+	g_moved++;
 }
 
 u32 gameNetSend(void)
 {
 	for(u32 i = 0; i < MAX_SENDS && g_enabled; i++)
 	{
+		flushIfAsked(&g_tx);
 		const GameFrame *const frame = ringPeek(&g_tx);
 		// Without credits sending would wait and throw away the frames for the game. The chip gives them back with the
 		// next frames it sends us, so the rest waits for the next update.
 		if(frame == NULL || !AR6K_htcCanSend()) break;
 		const u32 res = AR6K_wmiSend(frame->dst, frame->type, frame->data, frame->size);
-		ringPop(&g_tx);
+		// If it was asked in the meantime, the frame is gone already.
+		const u32 flushed = g_tx.flushed;
+		flushIfAsked(&g_tx);
+		if(g_tx.flushed == flushed) ringPop(&g_tx);
+		g_moved++;
 		if(res != 0) return res;
 	}
 
@@ -145,10 +179,12 @@ bool gameNetQueue(const u8 dst[6], const u16 type, const void *const data, const
 
 const GameFrame* gameNetPeek(void)
 {
+	flushIfAsked(&g_rx);
 	return (g_enabled ? ringPeek(&g_rx) : NULL);
 }
 
 void gameNetPop(void)
 {
+	flushIfAsked(&g_rx);
 	ringPop(&g_rx);
 }
