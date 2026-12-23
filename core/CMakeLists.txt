@@ -17,12 +17,12 @@ set(ARM7 -mcpu=arm7tdmi -mthumb -mthumb-interwork)
 set(FILES
 	arm7/host.c arm7/launcher.c arm7/launcher.s arm7/main.c arm7/tmio.c arm7/start.s
 	wifi/ar6k_boot.c wifi/ar6k_htc.c wifi/ar6k_sdio.c wifi/ar6k_wmi.c wifi/net.c wifi/wifi.c wifi/wpa.c wifi/wpa_crypto.c
-	wifi/game_net.c arm7/game_wm.c arm7/game_nvram.c arm7/game_nvram_stack.s)
+	wifi/game_net.c arm7/game_wm.c arm7/game_nvram.c arm7/game_nvram_stack.s arm7/modules.c)
 list(TRANSFORM FILES PREPEND "${ROOT}/source/")
 
 add_executable(${NAME} ${FILES})
 set_target_properties(${NAME} PROPERTIES SUFFIX ".elf")
-target_include_directories(${NAME} PRIVATE "${ROOT}/include")
+target_include_directories(${NAME} PRIVATE "${ROOT}/include" "${ROOT}/source")
 target_compile_options(${NAME} PRIVATE ${ARM7}
 	$<$<COMPILE_LANGUAGE:C>:-g -O2 -std=gnu11 -Wall -Wextra -Werror -ffreestanding -fomit-frame-pointer -ffunction-sections -fdata-sections>
 	$<$<COMPILE_LANGUAGE:ASM>:-x assembler-with-cpp>)

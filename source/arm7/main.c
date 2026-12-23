@@ -12,6 +12,7 @@
 #include "platform.h"
 #include "wifi/wifi.h"
 #include "wifi/game_net.h"
+#include "arm7/modules.h"
 
 #define REG_VCOUNT     (*(vu16*)0x04000006)
 #define REG_IME        (*(vu32*)0x04000208)
@@ -53,6 +54,7 @@ static void publish(void)
 void coYield(void)
 {
 	publish();
+	modulesRun();
 	coSwitch(&g_sp, g_hostSp);
 }
 
@@ -398,6 +400,7 @@ void run(uint32_t lines)
 	{
 		g_shared.netCheck = gameNetCheck;
 		g_shared.netMagic = DSW_NET_MAGIC;
+		modulesInit(&g_shared);
 
 		// What coSwitch() expects: r4-r11 and the address to continue at.
 		u32 *const sp = &g_stack[STACK_WORDS - 9];

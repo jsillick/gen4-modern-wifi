@@ -24,6 +24,11 @@ uint32_t gameNetMoved(void) { return g_moved; }
 void gameNetDeliver(void) { g_delivered++; }
 #include "arm7_main.inc"
 
+// The option files (modules.c) aren't part of this test.
+void modulesInit(DswShared *shared) { (void)shared; }
+void modulesRun(void) {}
+
+
 static char g_coStack[65536];
 void coSwitch(void **oldSp, void *newSp)
 {
