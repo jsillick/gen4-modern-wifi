@@ -28,6 +28,7 @@
 #include "wifi/wpa.h"
 #include "wifi/wpa_crypto.h"
 #include "platform.h"
+#include "arm7/modules.h"
 
 
 #define ETH_TYPE_EAPOL  (0x888Eu)
@@ -256,12 +257,10 @@ static void netSend(const u8 dst[6], const u16 type, const void *const data, con
 	if(res != 0) g_sendError = res;
 }
 
-// The game gets all received packets through game_net.c, so there is nothing for us here.
-static void netUdp(const u16 port, const u8 *const data, const u32 size)
+// The game gets all received packets through game_net.c. The option files get theirs (see modules.c).
+static void netUdp(const u16 port, const u8 srcIp[4], const u16 srcPort, const u8 *const data, const u32 size)
 {
-	(void)port;
-	(void)data;
-	(void)size;
+	modulesUdp(port, srcIp, srcPort, data, size);
 }
 
 u32 wifiStartNetwork(void)

@@ -129,6 +129,8 @@ typedef enum
 } DhcpState;
 
 
+#define NEIGHBORS (8u)
+
 static const u8 g_broadcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const u8 g_broadcastIp[4] = {255, 255, 255, 255};
 static const u8 g_noIp[4] = {0};
@@ -149,6 +151,10 @@ static struct
 	u32 tries;
 	u32 leaseLeft;  // Ms.
 	u32 leaseMs;
+
+	// Stations in our network that we have seen, for netSendUdp(). The oldest goes first.
+	struct { u8 ip[4]; u8 mac[6]; } neighbors[NEIGHBORS];
+	u32 nextNeighbor;
 
 	// Nobody tells us if the AP has forgotten us, for example while the console was paused. So ask the DHCP server for
 	// its MAC address if it's quiet. Not all networks have it in reach. Only trust this if it answered before.
@@ -390,12 +396,27 @@ static void handleDhcp(const u8 *const data, const u32 size)
 	else if((g_net.state == STATE_REQUEST || g_net.state == STATE_RENEW) && type == DHCP_NAK) startDiscover();
 }
 
+static void learnNeighbor(const u8 ip[4], const u8 mac[6])
+{
+	if(netGetIp() == NULL || memcmp(ip, g_net.ip, 4) == 0 || memcmp(mac, g_broadcastMac, 6) == 0 || (mac[0] & 1u)) return;
+	u32 i = 0;
+	while(i < NEIGHBORS && memcmp(g_net.neighbors[i].ip, ip, 4) != 0) i++;
+	if(i == NEIGHBORS)
+	{
+		i = g_net.nextNeighbor;
+		g_net.nextNeighbor = (i + 1) % NEIGHBORS;
+		memcpy(g_net.neighbors[i].ip, ip, 4);
+	}
+	memcpy(g_net.neighbors[i].mac, mac, 6);
+}
+
 static void handleArp(const u8 *const data, const u32 size)
 {
 	static const u8 start[6] = {0, 1, ETH_TYPE_IPV4>>8, ETH_TYPE_IPV4 & 0xFFu, 6, 4};
 	const Arp *const arp = (const Arp*)data;
 	if(size < sizeof(Arp) || memcmp(arp, start, sizeof(start)) != 0) return;
 	if(netGetIp() == NULL || memcmp(arp->dstIp, g_net.ip, 4) != 0) return;
+	learnNeighbor(arp->srcIp, arp->srcMac);
 
 	const u32 operation = getBe16(arp->operation);
 	if(operation == ARP_REPLY && memcmp(arp->srcIp, g_net.serverId, 4) == 0)
@@ -422,7 +443,7 @@ static void handlePing(const u8 srcMac[6], const Ip *const ip, const u8 *const d
 	sendIp(srcMac, g_net.ip, ip->src, IP_PROTO_ICMP, packet, size);
 }
 
-static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, const bool forUs)
+static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, const bool forUs, const u8 srcMac[6])
 {
 	const Udp *const udp = (const Udp*)data;
 	if(size < sizeof(Udp)) return;
@@ -431,7 +452,8 @@ static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, 
 
 	// Most packets are broadcasts for others. Don't waste time on them.
 	const u16 port = getBe16(udp->dstPort);
-	if(port != DHCP_CLIENT_PORT && !forUs) return;
+	const bool broadcast = memcmp(ip->dst, g_broadcastIp, 4) == 0 && port >= NET_BROADCAST_PORTS && netGetIp() != NULL;
+	if(port != DHCP_CLIENT_PORT && !forUs && !broadcast) return;
 	if(getBe16(udp->checksum) != 0 && finishSum(sumBytes(udpPseudoSum(ip, udpSize), data, udpSize)) != 0) return;
 
 	// We don't have an address yet while using DHCP so it's handled separately.
@@ -439,10 +461,11 @@ static void handleUdp(const Ip *const ip, const u8 *const data, const u32 size, 
 	{
 		if(getBe16(udp->srcPort) == DHCP_SERVER_PORT) handleDhcp(data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
-	else if(forUs)
+	else if(forUs || broadcast)
 	{
-		linkAlive();
-		g_net.udp(port, data + sizeof(Udp), udpSize - sizeof(Udp));
+		if(forUs) linkAlive();
+		learnNeighbor(ip->src, srcMac);
+		g_net.udp(port, ip->src, getBe16(udp->srcPort), data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
 }
 
@@ -459,8 +482,39 @@ static void handleIp(const u8 srcMac[6], const u8 *const data, const u32 size)
 	const u8 *const contents = data + headerSize;
 	const u32 contentsSize = fullSize - headerSize;
 	const bool forUs = netGetIp() != NULL && memcmp(ip->dst, g_net.ip, 4) == 0;
-	if(ip->protocol == IP_PROTO_UDP)                handleUdp(ip, contents, contentsSize, forUs);
+	if(ip->protocol == IP_PROTO_UDP)                handleUdp(ip, contents, contentsSize, forUs, srcMac);
 	else if(ip->protocol == IP_PROTO_ICMP && forUs) handlePing(srcMac, ip, contents, contentsSize);
+}
+
+bool netSendUdp(const u8 dst[4], const u16 port, const void *const data, const u32 size)
+{
+	if(netGetIp() == NULL || size > NET_MAX_UDP) return false;
+
+	const u8 *mac = NULL;
+	if(memcmp(dst, g_broadcastIp, 4) == 0) mac = g_broadcastMac;
+	else for(u32 i = 0; i < NEIGHBORS && mac == NULL; i++)
+		if(memcmp(g_net.neighbors[i].ip, dst, 4) == 0) mac = g_net.neighbors[i].mac;
+	if(mac == NULL)
+	{
+		sendArp(g_broadcastMac, ARP_REQUEST, g_noMac, dst);
+		return false;
+	}
+
+	u8 packet[NET_MAX_PACKET];
+	Udp *const udp = (Udp*)&packet[sizeof(Ip)];
+	const u32 udpSize = sizeof(Udp) + size;
+	putBe16(udp->srcPort, port);
+	putBe16(udp->dstPort, port);
+	putBe16(udp->size, udpSize);
+	putBe16(udp->checksum, 0);
+	memcpy(udp + 1, data, size);
+	Ip addresses = {0};
+	memcpy(addresses.src, g_net.ip, 4);
+	memcpy(addresses.dst, dst, 4);
+	const u16 sum = finishSum(sumBytes(udpPseudoSum(&addresses, udpSize), udp, udpSize));
+	putBe16(udp->checksum, (sum == 0 ? 0xFFFFu : sum));
+	sendIp(mac, g_net.ip, dst, IP_PROTO_UDP, packet, udpSize);
+	return true;
 }
 
 void netHandle(const u8 src[6], const u16 type, const u8 *const data, const u32 size)

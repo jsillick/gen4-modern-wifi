@@ -24,6 +24,7 @@ void coWait(void);
 void coPoll(void) { if(++g_polls % 40 == 0) coYield(); }
 void coWait(void) { g_polls++; const u32 s = wifiGetStatus()->step; if(s == WIFI_STEP_MSG1 || s == WIFI_STEP_MSG3) coPoll(); else coYield(); }
 u32 getMs(void) { return g_shared.frames * 67 / 4; }
+void modulesUdp(u16 port, const u8 srcIp[4], u16 srcPort, const u8 *data, u32 size) { (void)port; (void)srcIp; (void)srcPort; (void)data; (void)size; }
 void TIMER_sleepMs(const u32 ms) { const u32 s = getMs(); do coYield(); while(getMs() - s < ms); }
 void TIMER_sleepUs(const u32 us) { TIMER_sleepMs(us / 1000); }
 u32 PRNG_GetRand0(void) { return rand(); }

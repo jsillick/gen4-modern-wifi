@@ -46,6 +46,7 @@ static void leaveCriticalSection(const int old)
 	REG_IME = old;
 }
 
+#define DSW_WL_SHARED (&g_shared)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #pragma GCC diagnostic ignored "-Wunused-function" // dswWlPatch() is for nds-bootstrap.
@@ -179,21 +180,36 @@ static void lostConnection(void)
 // Tries again the next time the game asks for Nintendo WFC. The game shows its error in the meantime.
 static void giveUp(void)
 {
-	g_shared.offline   = 1;
-	g_shared.netWanted = 0;
+	g_shared.offline     = 1;
+	g_shared.netWanted   = 0;
+	g_shared.localWanted = 0; // The tunnel sets it again at the game's next try.
 	g_hostStatus.state = IDLE;
 }
 
-// The game has started Nintendo WFC (see game_wm.c). Before that the radio of the DS was left to it.
-static void startSession(void)
+// Once the driver is patched the radio of the DS is gone for the game.
+static void patchWirelessOnce(void)
 {
-	addRandom();
 	if(!g_wlPatched)
 	{
-		// Before the core switches off the radio of the DS.
 		patchWireless();
 		g_wlPatched = true;
 	}
+	g_shared.wlStart = dswWlStart;
+	g_shared.wlEnd   = dswWlEnd;
+}
+
+// The game wants Nintendo WFC (see game_wm.c) or local wireless through the tunnel.
+static bool sessionWanted(void)
+{
+	return g_shared.netWanted || g_shared.localWanted;
+}
+
+// The game has started Nintendo WFC (see game_wm.c) or local wireless through the tunnel. Before that the radio of the
+// DS was left to it, unless there is a tunnel.
+static void startSession(void)
+{
+	addRandom();
+	patchWirelessOnce(); // Before the core switches off the radio of the DS.
 	g_worked = false;
 	g_startFailures = g_shared.failures;
 	g_hostStatus.connectFrames = 0;
@@ -238,13 +254,17 @@ static void newVblank(void)
 		case WAITING:
 			if(dswFrame < START_FRAME) break;
 			g_hostStatus.state = IDLE;
+			// Its first run only sets up the core and its option files. It stays offline.
+			callCore(VBLANK_LINES);
 			break;
 
 		case IDLE:
+			// The tunnel needs the game's requests from the start.
+			if(g_shared.wlRequest != NULL) patchWirelessOnce();
 			if(g_wlPatched) dswWlCheck();
 			// Let the core disconnect after the game has ended Nintendo WFC.
 			if(g_shared.connected) runCore(VBLANK_LINES);
-			else if(g_shared.netWanted) startSession();
+			else if(sessionWanted()) startSession();
 			break;
 
 		case CONNECTING:
@@ -254,7 +274,7 @@ static void newVblank(void)
 
 		case RUNNING:
 			dswWlCheck();
-			if(!g_shared.netWanted)
+			if(!sessionWanted())
 			{
 				g_shared.offline = 1;
 				g_hostStatus.state = IDLE;
@@ -314,6 +334,7 @@ void hostInit(DswHostConfig *const config)
 
 	loadNetworks();
 	addRandom();
+	memcpy(g_shared.wlMac, dswMac, 6);
 
 	config->newVblank = newVblank;
 	config->newKeys   = newKeys;

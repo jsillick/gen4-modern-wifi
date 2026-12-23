@@ -33,8 +33,8 @@ extern "C"
 // Sends an ethernet packet. Errors must be handled by the owner.
 typedef void (*NetSendFunc)(const u8 dst[6], const u16 type, const void *const data, const u32 size);
 
-// Received UDP data for our address.
-typedef void (*NetUdpFunc)(const u16 port, const u8 *const data, const u32 size);
+// Received UDP data for our address or a broadcast (port is the destination).
+typedef void (*NetUdpFunc)(const u16 port, const u8 srcIp[4], const u16 srcPort, const u8 *const data, const u32 size);
 
 
 // The seed should be random.
@@ -51,6 +51,15 @@ bool netIsLost(void);
 
 // Returns our address or NULL if we don't have one (yet).
 const u8* netGetIp(void);
+
+// Ports at or above this one also get broadcasts, see NetUdpFunc.
+#define NET_BROADCAST_PORTS (49152u)
+#define NET_MAX_UDP         (NET_MAX_PACKET - 28u)
+
+// Sends UDP data (at most NET_MAX_UDP bytes) from and to port. dst 255.255.255.255 is a broadcast. Other addresses must
+// be in our network, and we must have seen a packet from them (or an ARP answer): we ask for the others and return false
+// until we know them.
+bool netSendUdp(const u8 dst[4], const u16 port, const void *const data, const u32 size);
 
 #ifdef __cplusplus
 } // extern "C"
