@@ -30,10 +30,11 @@
 #define DSL_ARM7_ENTRY  (0x0D000000u)
 #define DSL_ARM9_ENTRY  (0x0D100000u)
 
-// At the start of the file, followed by the program.
+// At the start of the file, followed by the program and the option files. launcher.s copies each file to its slot, with
+// fileSize and sum already set, and writes 0 to the first word of a slot without one.
 typedef struct
 {
 	uint32_t magic;
 	uint32_t coreSize;     // launcher.s reads it in front of the program.
-	uint32_t reserved[2];  // 0.
+	uint32_t moduleSize[2]; // Option files behind the program (ds_wifi_module.h), in slot order. 0: none.
 } DslFile;

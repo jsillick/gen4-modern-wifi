@@ -34,11 +34,17 @@ address, which is why there is one file per console (see `CMakeLists.txt`).
 Then turn on Modern Wi-Fi in Rosalina's menu (3DS) or in TWiLight Menu++'s settings (3DS and DSi). Both keep the
 options in `sd:/_nds/wifi_options.ini`, and without that file it stays off.
 
+The other options have their own files in `build/bin`, which go to `sd:/_nds/` too:
+`gen4-modern-wifi-tunnel-3ds.bin` and `gen4-modern-wifi-tunnel-dsi.bin` for local wireless tunneling (still a
+placeholder that does nothing). The loaders put each into its slot below the core when its option is on
+(`include/ds_wifi_module.h`).
+
 ## Interface
 
 `include/` has what the loaders need: `ds_wifi.h` (the binary's header and the shared state), `ds_wifi_twl.h` (how
 Luma3DS adds it to the 3DS's DS launcher), `ds_wifi_wl.h` (nds-bootstrap's patch of the game's wireless) and
-`ds_wifi_options.h` (the options file, which the menus write and the loaders read). Loaders keep a copy of these
+`ds_wifi_options.h` (the options file, which the menus write and the loaders read) and `ds_wifi_module.h` (the option
+files). Loaders keep a copy of these
 headers. `DSL_MAGIC` doubles as the interface version: a loader ignores a binary with another one, so mismatched
 versions mean no modern Wi-Fi, not a crash.
 

@@ -31,6 +31,20 @@ endfunction()
 add_core(gen4-modern-wifi-3ds 0x0DFCC000 0x0DFE0000 0x0DFFE000 "Nintendo 3DS")
 add_core(gen4-modern-wifi-dsi 0x0CF98000 0x0CFCC000 0x0CFCC000 "Nintendo DSi")
 
+# Option files (include/ds_wifi_module.h), each in its slot below the core: DSW_MODULE_SLOT(core, 0) for tunneling.
+function(add_module name address sources)
+	ExternalProject_Add(${name}
+		SOURCE_DIR "${CMAKE_SOURCE_DIR}/module"
+		BINARY_DIR "${CMAKE_BINARY_DIR}/${name}"
+		CMAKE_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/devkitarm.cmake" -DNAME=${name}
+			-DADDRESS=${address} "-DSOURCES=${sources}" "-DOUT_DIR=${CORE_BIN_DIR}"
+		INSTALL_COMMAND ""
+		BUILD_ALWAYS ON)
+endfunction()
+
+add_module(gen4-modern-wifi-tunnel-3ds 0x0DFAC000 tunnel/tunnel.c)
+add_module(gen4-modern-wifi-tunnel-dsi 0x0CF78000 tunnel/tunnel.c)
+
 option(GEN4_WIFI_TESTS "Build the tests (on the PC)" ON)
 if(GEN4_WIFI_TESTS)
 	enable_testing()
