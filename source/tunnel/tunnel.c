@@ -639,9 +639,9 @@ static u32 onScan(u16 *msg, u16 *answer)
 		Parent *const parent = &g_parents[(next + n) % MAX_PARENTS];
 		if(parent->lastMs == 0 || now - parent->lastMs > SEEN_MS) continue;
 		if(memcmp(req + 16, g_all, 6) != 0 && memcmp(req + 16, parent->mac, 6) != 0) continue;
-		bool channel = false;
-		for(u32 i = 0; i < 16 && req[58 + i] != 0; i++) if(req[58 + i] == parent->channel) channel = true;
-		if(!channel) continue;
+		// Each console picks its own channel, and a scan only gets one parent. Over the network the channel means
+		// nothing, so every parent is on each channel the game scans, the one in the answer.
+		if(req[58] == 0) continue;
 		next = (next + n + 1) % MAX_PARENTS;
 
 		u8 *const d = (u8*)answer + 10; // WMBssDesc.
@@ -657,7 +657,7 @@ static u32 onScan(u16 *msg, u16 *answer)
 		put16(d + 48, 0x0003);
 		put16(d + 50, parent->period);
 		put16(d + 52, 1);
-		put16(d + 54, parent->channel);
+		put16(d + 54, req[58]);
 		put16(d + 60, parent->infoSize);
 		copy(d + 64, parent->info, parent->infoSize);
 		unlock(old);

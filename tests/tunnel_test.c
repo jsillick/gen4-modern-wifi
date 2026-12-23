@@ -182,21 +182,19 @@ int main(void)
 	step();
 	CHECK(g_c[0].shared.localWanted == 1);
 
-	// B finds it on channel 7, but not on 1.
+	// B finds it on any channel it scans, here 1, though A is on 7.
 	uint16_t *answer = setupRequest(1, 0x002, 31);
 	memset(bytes() + 16, 0xFF, 6);
-	bytes()[58] = 1;
 	CHECK(send(1) == 0);
 	answer = setupRequest(1, 0x002, 31);
 	memset(bytes() + 16, 0xFF, 6);
 	bytes()[58] = 1;
-	bytes()[59] = 7;
 	CHECK(send(1) == 3);
 	CHECK(answer[4] == 1);
 	uint8_t desc[64 + 8];
 	memcpy(desc, (uint8_t*)answer + 10, sizeof(desc));
 	CHECK(get16(desc) == 36 && memcmp(desc + 4, macs[0], 6) == 0 && get16(desc + 10) == 8);
-	CHECK(memcmp(desc + 12, ssid, 8) == 0 && get16(desc + 54) == 7 && get16(desc + 60) == 8);
+	CHECK(memcmp(desc + 12, ssid, 8) == 0 && get16(desc + 54) == 1 && get16(desc + 60) == 8);
 	CHECK(memcmp(desc + 64, info, 8) == 0);
 
 	// B joins.
