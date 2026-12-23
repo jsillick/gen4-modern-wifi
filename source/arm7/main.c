@@ -54,7 +54,6 @@ static void publish(void)
 void coYield(void)
 {
 	publish();
-	modulesRun();
 	coSwitch(&g_sp, g_hostSp);
 }
 
@@ -225,6 +224,8 @@ static void coMain(void)
 			while(res == 0)
 			{
 				coYield();
+				// Only here: the driver of the chip may be in the middle of something in each other coYield().
+				modulesRun();
 				stopIfRequested();
 				if(g_shared.offline != 0)
 				{

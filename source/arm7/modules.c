@@ -4,6 +4,7 @@
 #include "modules.h"
 #include "ds_wifi_module.h"
 #include "platform.h"
+#include "wifi/ar6k_htc.h"
 #include "wifi/ar6k_wmi.h"
 #include "wifi/net.h"
 
@@ -26,8 +27,10 @@ static const u8* getMac(void)
 	return netGetIp() != NULL ? AR6K_wmiGetMac() : NULL;
 }
 
+// Never waits: for the credits the driver would have to receive in the middle of a receive (modulesUdp()).
 static u32 udpSend(const u8 dst[4], const u16 port, const void *const data, const u32 size)
 {
+	if(!AR6K_htcCanSend()) return 0;
 	return netSendUdp(dst, port, data, size) ? 1 : 0;
 }
 
