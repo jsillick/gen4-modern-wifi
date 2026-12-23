@@ -789,6 +789,7 @@ static u32 wlRequest(u16 *msg)
 			return 0;
 		case 0x002: // MLME_Scan
 			g_wantedNow = true;
+			g_shared->localWanted = 1; // The core doesn't run while it is offline, so the host has to see it right away.
 			return g_sv->getIp() != NULL ? onScan(msg, answer) : 0;
 		case 0x003: return onJoin(msg, answer);
 		case 0x004: return onAuth(msg, answer);
@@ -801,6 +802,7 @@ static u32 wlRequest(u16 *msg)
 			return 0;
 		case 0x009: // MLME_Start. The host still does its part (beacon reports).
 			g_wantedNow = true;
+			g_shared->localWanted = 1; // The core doesn't run while it is offline, so the host has to see it right away.
 			onStart(msg);
 			return 0;
 		case 0x101: onKeyData(msg); return 0;
