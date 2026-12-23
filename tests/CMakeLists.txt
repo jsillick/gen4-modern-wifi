@@ -129,7 +129,7 @@ if(APPLE AND TWL_LAUNCHER AND LUMA_DIR)
 	get_filename_component(LUMA "${LUMA_DIR}" ABSOLUTE)
 	# A copy next to the stubs, so that its includes find them and not the real headers next to it. ds_wifi.h is ours.
 	configure_file("${LUMA}/arm9/source/twl_wifi.c" "${STUBS}/twl_wifi.c" COPYONLY)
-	foreach(h ds_wifi.h ds_wifi_twl.h)
+	foreach(h ds_wifi.h ds_wifi_twl.h ds_wifi_options.h)
 		configure_file("${ROOT}/include/${h}" "${STUBS}/twl_wifi/${h}" COPYONLY)
 	endforeach()
 	add_executable(launcher_patch_test launcher_patch_test.c "${STUBS}/twl_wifi.c")
@@ -138,3 +138,8 @@ if(APPLE AND TWL_LAUNCHER AND LUMA_DIR)
 	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${CORE_BIN_DIR}/gen4-modern-wifi-dsi.bin" ${TWL_LAUNCHER_DEC})
 	set_tests_properties(launcher_patch PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+
+# The options file that the menus write and the loaders read.
+add_test_program(options_test options_test.c)
+sanitize(options_test -fsanitize=address,undefined)
+add_test(NAME options COMMAND options_test)
