@@ -107,6 +107,12 @@ target_include_directories(tunnel_test PRIVATE "${ROOT}/include")
 target_compile_options(tunnel_test PRIVATE -g -O1 -UNDEBUG -Wall -Wno-unused-function)
 sanitize(tunnel_test -fsanitize=address,undefined)
 add_test(NAME tunnel COMMAND tunnel_test)
+
+# net.c's neighbors, when there are more consoles than it keeps.
+add_test_program(net_test net_test.c "${ROOT}/source/wifi/net.c")
+target_include_directories(net_test PRIVATE "${ROOT}/include")
+sanitize(net_test -fsanitize=address,undefined)
+add_test(NAME net COMMAND net_test)
 if(DS_ARM7_DIR)
 	add_test(NAME game_nvram COMMAND game_nvram_test "${DS_ARM7_DIR}")
 	add_test(NAME game_wfc_games COMMAND game_wm_games_test "${DS_ARM7_DIR}")
