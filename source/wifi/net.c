@@ -129,7 +129,7 @@ typedef enum
 } DhcpState;
 
 
-#define NEIGHBORS (8u)
+#define NEIGHBORS (16u)
 
 static const u8 g_broadcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const u8 g_broadcastIp[4] = {255, 255, 255, 255};

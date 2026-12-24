@@ -41,14 +41,14 @@ extern char __run_start__[], __run_end__[];
 #define MP_WAIT_MS    (40u)         // For the answers of the children.
 #define MAX_DATA      (520u)
 #define MAX_GAME_INFO (128u)
-#define MAX_PARENTS   (4u)
+#define MAX_PARENTS   (16u)
 #define MAX_AID       (15u)
 #define ASS_FRAMES    (60u)         // The answer to MLME_Ass waits this long for the parent.
 #define ASS_RETRY_MS  (100u)        // In Union Room the parent stops hosting for a moment now and then: ask again.
 #define LINK_RSSI     (40u)
 #define KEEP_MP       (4u)          // MPs that the parent sends again with each new one, for the ones the network lost.
 #define KEEP          (16u)         // Answers that a child sends again with each new one, for the ones the network lost.
-#define QUEUE_AIDS    (4u)          // Children whose late answers the parent keeps: the games have up to 4.
+#define QUEUE_AIDS    (7u)          // Children whose answers the parent queues: the Underground has up to 7.
 #define QUEUE_LEN     (16u)
 
 enum { T_BEACON = 1, T_ASS = 2, T_ASS_RESP = 3, T_DISASS = 4, T_MP = 5, T_REPLY = 6 };
