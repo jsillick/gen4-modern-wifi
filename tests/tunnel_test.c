@@ -201,17 +201,17 @@ int main(void)
 	answer = setupRequest(1, 0x003, 34);
 	put16(bytes() + 16, 2000);
 	memcpy(bytes() + 20, desc, 64);
-	CHECK(send(1) == 2 && answer[2] == 0);
+	CHECK(send(1) == 2 && answer[2] == 0 && memcmp(answer + 4, macs[0], 6) == 0);
 	answer = setupRequest(1, 0x004, 5);
 	memcpy(bytes() + 16, macs[0], 6);
-	CHECK(send(1) == 2 && answer[2] == 0 && answer[3] == 0);
+	CHECK(send(1) == 2 && answer[2] == 0 && answer[3] == 0 && memcmp(answer + 4, macs[0], 6) == 0);
 	static uint16_t assMsg[64];
 	memset(assMsg, 0, sizeof(assMsg));
 	assMsg[6] = 0x006;
 	assMsg[7] = 5;
 	memcpy((uint8_t*)assMsg + 16, macs[0], 6);
 	g_current = 1;
-	CHECK(g_c[1].shared.wlRequest(assMsg) == 31);
+	CHECK(g_c[1].shared.wlRequest(assMsg) == 61);
 	uint16_t *assAnswer = assMsg + 8 + 5;
 	CHECK(assAnswer[2] == 12);
 	step();
@@ -230,13 +230,15 @@ int main(void)
 	CHECK(send(1) == 0);
 
 	// A polls B.
-	static const uint8_t data[6] = {'a', 'b', 'c', 'd', 'e', 'f'};
-	memcpy(&g_testGame[0x300], data, 6);
+	// With runs, which go packed.
+	static const uint8_t data[20] = {'a', 'b', 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE,
+		'c', 'c', 'd', 'd', 'd', 'e'};
+	memcpy(&g_testGame[0x300], data, 20);
 	answer = setupRequest(0, 0x102, 10);
 	g_msg[8]  = 0;
 	g_msg[10] = 10;     // Answers of up to 10 bytes.
 	g_msg[11] = 0x0002; // AID 1.
-	g_msg[14] = 6;
+	g_msg[14] = 20;
 	g_msg[15] = 0x0001;
 	put32(bytes() + 32, TEST_GAME_BASE + 0x300);
 	CHECK(send(0) == 1 && answer[2] == 0);
@@ -246,15 +248,15 @@ int main(void)
 	ind = takeInd(1, 0x182);
 	CHECK(ind != NULL);
 	const uint8_t *buf = ind + 16;
-	CHECK(get16(buf + 6) == 8 && get16(buf + 8) == 0x2000 && memcmp(buf + 30, macs[0], 6) == 0);
-	CHECK(get16(buf + 44) == 10 && get16(buf + 46) == 2 && get16(buf + 48) == 1 && memcmp(buf + 50, data, 6) == 0);
+	CHECK(get16(buf + 6) == 22 && get16(buf + 8) == 0x6800 && memcmp(buf + 30, macs[0], 6) == 0);
+	CHECK(get16(buf + 44) == 10 && get16(buf + 46) == 2 && get16(buf + 48) == 1 && memcmp(buf + 50, data, 20) == 0);
 	ind = takeInd(0, 0x184);
 	CHECK(ind != NULL);
 	CHECK(get16(ind + 16) == 0 && get16(ind + 20) == 1 && get16(ind + 22) == 18);
 	const uint8_t *entry = ind + 26;
 	CHECK(get16(entry) == 6 && get16(entry + 4) == 1 && get16(entry + 8) == 0x1234 && memcmp(entry + 10, key, 4) == 0);
 
-	// Nobody answers: the parent ends it anyway after a while.
+	// Nobody answers: the parent ends it anyway after a while, with an empty answer, so WM doesn't give up.
 	answer = setupRequest(0, 0x102, 10);
 	g_msg[8]  = 0x8000; // The rest as before.
 	g_msg[15] = 0x0001;
@@ -265,7 +267,139 @@ int main(void)
 	g_queued = 0;
 	for(uint32_t i = 0; i < 4; i++) step();
 	ind = takeInd(0, 0x184);
-	CHECK(ind != NULL && get16(ind + 16) == 2 && get16(ind + 26) == 0xFFFF);
+	CHECK(ind != NULL && get16(ind + 16) == 0 && get16(ind + 26) == 2 && get16(ind + 34) == 0);
+
+	// The next one brings B the one it lost, and A gets B's answer: nothing new.
+	answer = setupRequest(0, 0x102, 10);
+	g_msg[8]  = 0x8000;
+	g_msg[15] = 0x0002;
+	put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+	CHECK(send(0) == 1 && answer[2] == 0);
+	step();
+	ind = takeInd(1, 0x182);
+	CHECK(ind != NULL && get16(ind + 16 + 8) == 0 && get16(ind + 16 + 48) == 1);
+	ind = takeInd(1, 0x182);
+	CHECK(ind != NULL && get16(ind + 16 + 8) == 0x6800 && get16(ind + 16 + 48) == 2);
+	ind = takeInd(0, 0x184);
+	CHECK(ind != NULL && get16(ind + 16) == 0 && get16(ind + 26) == 2); // Nothing new from B.
+
+	// B loses two in a row: the next brings both.
+	for(uint32_t lost = 3; lost <= 4; lost++)
+	{
+		answer = setupRequest(0, 0x102, 10);
+		g_msg[8]  = 0x8000;
+		g_msg[15] = lost;
+		put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+		CHECK(send(0) == 1 && answer[2] == 0);
+		g_current = 0;
+		module(0)->run();
+		g_queued = 0;
+		for(uint32_t i = 0; i < 4; i++) step();
+		CHECK(takeInd(0, 0x184) != NULL);
+	}
+	answer = setupRequest(0, 0x102, 10);
+	g_msg[8]  = 0x8000;
+	g_msg[15] = 5;
+	put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+	CHECK(send(0) == 1 && answer[2] == 0);
+	step();
+	for(uint32_t header = 3; header <= 5; header++)
+	{
+		ind = takeInd(1, 0x182);
+		CHECK(ind != NULL && get16(ind + 16 + 48) == header);
+	}
+
+	while(takeInd(0, 0x184) != NULL) {}
+
+	// B's WM gives two answers before the next MP: A gets both, one for each MP.
+	static const uint8_t keys[2][4] = {{'K', 'L', 'M', 'N'}, {'O', 'P', 'Q', 'R'}};
+	for(uint32_t k = 0; k < 2; k++)
+	{
+		memcpy(&g_testGame[0x200], keys[k], 4);
+		setupRequest(1, 0x101, 4);
+		g_msg[8] = 4;
+		g_msg[9] = 0x1240 + k;
+		put32(bytes() + 20, TEST_GAME_BASE + 0x200);
+		CHECK(send(1) == 0);
+	}
+	for(uint32_t k = 0; k < 2; k++)
+	{
+		answer = setupRequest(0, 0x102, 10);
+		g_msg[8]  = 0x8000;
+		g_msg[15] = 6 + k;
+		put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+		CHECK(send(0) == 1 && answer[2] == 0);
+		step();
+		while(takeInd(1, 0x182) != NULL || takeInd(1, 0x185) != NULL || takeInd(1, 0x8D) != NULL) {}
+		ind = takeInd(0, 0x184);
+		CHECK(ind != NULL && get16(ind + 26) == 6 && get16(ind + 34) == 0x1240 + k && memcmp(ind + 36, keys[k], 4) == 0);
+	}
+
+	// Four at once, then MPs without anything new: B gives its last one again each time, which must not hold up
+	// the next new one.
+	for(uint32_t k = 0; k < 4; k++)
+	{
+		g_testGame[0x200] = 'a' + k;
+		setupRequest(1, 0x101, 4);
+		g_msg[8] = 4;
+		g_msg[9] = 0x1260 + k;
+		put32(bytes() + 20, TEST_GAME_BASE + 0x200);
+		CHECK(send(1) == 0);
+	}
+	// The four in order, then nothing new.
+	uint32_t next = 0x1260;
+	for(uint32_t k = 0; k < 5; k++)
+	{
+		answer = setupRequest(0, 0x102, 10);
+		g_msg[8]  = 0x8000;
+		g_msg[15] = 20 + k;
+		put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+		CHECK(send(0) == 1 && answer[2] == 0);
+		step();
+		while(takeInd(1, 0x182) != NULL || takeInd(1, 0x185) != NULL || takeInd(1, 0x8D) != NULL) {}
+		ind = takeInd(0, 0x184);
+		CHECK(ind != NULL);
+		if(get16(ind + 34) == next) next++;
+		else CHECK(k == 4 && get16(ind + 26) == 2);
+	}
+	CHECK(next == 0x1264);
+	// MPs with nothing new from B.
+	for(uint32_t k = 0; k < 4; k++)
+	{
+		answer = setupRequest(0, 0x102, 10);
+		g_msg[8]  = 0x8000;
+		g_msg[15] = 30 + k;
+		put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+		CHECK(send(0) == 1 && answer[2] == 0);
+		step();
+		while(takeInd(1, 0x182) != NULL || takeInd(1, 0x185) != NULL || takeInd(1, 0x8D) != NULL) {}
+		CHECK(takeInd(0, 0x184) != NULL);
+	}
+
+	// B's next answer isn't held up by the one it gave again meanwhile.
+	static const uint8_t key3[4] = {'S', 'T', 'U', 'V'};
+	memcpy(&g_testGame[0x200], key3, 4);
+	setupRequest(1, 0x101, 4);
+	g_msg[8] = 4;
+	g_msg[9] = 0x1250;
+	put32(bytes() + 20, TEST_GAME_BASE + 0x200);
+	CHECK(send(1) == 0);
+	uint32_t got = 0;
+	for(uint32_t k = 0; k < 3; k++)
+	{
+		answer = setupRequest(0, 0x102, 10);
+		g_msg[8]  = 0x8000;
+		g_msg[15] = 8 + k;
+		put32(bytes() + 32, TEST_GAME_BASE + 0x300);
+		CHECK(send(0) == 1 && answer[2] == 0);
+		step();
+		while(takeInd(1, 0x182) != NULL || takeInd(1, 0x185) != NULL || takeInd(1, 0x8D) != NULL) {}
+		ind = takeInd(0, 0x184);
+		CHECK(ind != NULL);
+		if(get16(ind + 26) == 6 && get16(ind + 34) == 0x1250 && memcmp(ind + 36, key3, 4) == 0) got++;
+		else CHECK(get16(ind + 26) == 2);
+		CHECK(got == 1); // Right away, then nothing new.
+	}
 
 	// A stops hosting. B notices.
 	setupRequest(0, 0x000, 1);
