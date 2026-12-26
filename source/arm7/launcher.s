@@ -34,18 +34,12 @@ launcherBoot:
     sub r1, r0, r1              @ The program in the file
     ldr r12, [r1, #-12]         @ coreSize
 
-    @ The option files behind it in the file, sizes in DslFile.reserved (see ds_wifi_module.h), each to its slot below
+    @ The option files behind it in the file, sizes in DslFile.moduleSize (see ds_wifi_module.h), each to its slot below
     @ us. From the lowest address up, because copyBlocks writes up to 28 bytes too many: into the next slot or into the
     @ program, which are copied after it. A slot without a file gets 0 in its first word.
-    ldr r10, [r1, #-8]          @ Size of the tunnel's file
-    ldr r11, [r1, #-4]          @ Size of the remote input's file
-    add r0, r1, r12
-    add r0, r0, r10             @ The remote input's file
-    sub r2, r2, #(2 * 0x20000)  @ Its slot: DSW_MODULE_SLOT(__run_start__, 1)
-    bl copyModule
-    add r0, r1, r12             @ The tunnel's file
-    ldr r2, =(__run_start__ - 0x20000)
-    ldr r11, [r1, #-8]
+    ldr r11, [r1, #-8]          @ Size of the remote input's file
+    add r0, r1, r12             @ The remote input's file
+    sub r2, r2, #0x20000        @ Its slot: DSW_MODULE_SLOT(__run_start__, 0)
     bl copyModule
 
     mov r0, r1
