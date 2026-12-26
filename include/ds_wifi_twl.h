@@ -36,5 +36,6 @@ typedef struct
 {
 	uint32_t magic;
 	uint32_t coreSize;     // launcher.s reads it in front of the program.
-	uint32_t moduleSize[2]; // Option files behind the program (ds_wifi_module.h), in slot order. 0: none.
+	uint32_t moduleSize[1]; // Option files behind the program (ds_wifi_module.h), in slot order. 0: none.
+	uint32_t reserved;      // 0.
 } DslFile;
