@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Local wireless over the network (option "tunneling", see ds_wifi_options.h). For now only a placeholder that the
+// Controls from another device (option "remote_input", see ds_wifi_options.h). For now only a placeholder that the
 // launchers load and the core runs, without doing anything.
 #include "ds_wifi_module.h"
 
@@ -18,7 +18,7 @@ static void run(void)
 
 __attribute__((section(".header"), used)) const DswModule g_module = {
 	.magic = DSW_MODULE_MAGIC,
-	.option = DSW_OPT_TUNNELING,
+	.option = DSW_OPT_REMOTE_INPUT,
 	.startAddr = (uint32_t)__run_start__,
 	.endAddr = (uint32_t)__run_end__,
 	.init = init,

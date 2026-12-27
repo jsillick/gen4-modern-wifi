@@ -147,5 +147,5 @@ add_test(NAME options COMMAND options_test)
 # The option files as built (ds_wifi_module.h).
 add_test_program(module_test module_test.c)
 sanitize(module_test -fsanitize=address,undefined)
-add_test(NAME modules COMMAND module_test "${CORE_BIN_DIR}/gen4-modern-wifi-tunnel-3ds.bin"
-	"${CORE_BIN_DIR}/gen4-modern-wifi-tunnel-dsi.bin")
+add_test(NAME modules COMMAND module_test "${CORE_BIN_DIR}/gen4-modern-wifi-input-3ds.bin"
+	"${CORE_BIN_DIR}/gen4-modern-wifi-input-dsi.bin")

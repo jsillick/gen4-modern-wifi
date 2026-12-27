@@ -14,8 +14,8 @@ void addTwlWifi(u8 *code, u32 codeSize);
 // The file that f_open() opens instead of sdmc:/_nds/gen4-modern-wifi-3ds.bin, and the text of
 // sdmc:/_nds/wifi_options.ini. NULL: there is none.
 static const char *corePath, *optionsText = "[wifi]\nmodern_wifi = 1\n";
-// The file that f_open() opens instead of sdmc:/_nds/gen4-modern-wifi-tunnel-3ds.bin. NULL: there is none.
-static char *tunnelPath;
+// The file that f_open() opens instead of sdmc:/_nds/gen4-modern-wifi-input-3ds.bin. NULL: there is none.
+static char *inputPath;
 FRESULT f_open(FIL *file, const char *path, int mode)
 {
 	(void)mode;
@@ -26,9 +26,9 @@ FRESULT f_open(FIL *file, const char *path, int mode)
 		rewind(*file);
 		return FR_OK;
 	}
-	if(tunnelPath != NULL && strcmp(path, "sdmc:/_nds/gen4-modern-wifi-tunnel-3ds.bin") == 0)
+	if(inputPath != NULL && strcmp(path, "sdmc:/_nds/gen4-modern-wifi-input-3ds.bin") == 0)
 	{
-		*file = fopen(tunnelPath, "rb");
+		*file = fopen(inputPath, "rb");
 		return *file != NULL ? FR_OK : FR_NO_FILE;
 	}
 	if(corePath == NULL || strcmp(path, "sdmc:/_nds/gen4-modern-wifi-3ds.bin") != 0) return FR_NO_FILE;
@@ -124,26 +124,26 @@ int main(int argc, char **argv)
 	const u8 *dslFile = program - 16;
 	CHECK(rd(dslFile + 8) == 0 && rd(dslFile + 12) == 0); // No option files without their options.
 
-	// With tunneling on, the tunnel's file (next to the core's) follows the program, ready for its slot.
+	// With remote input on, its file (next to the core's) follows the program, ready for its slot.
 	const char *slash = strrchr(argv[2], '/');
 	const size_t dirLen = slash ? (size_t)(slash - argv[2] + 1) : 0;
-	tunnelPath = malloc(dirLen + 64);
-	memcpy(tunnelPath, argv[2], dirLen);
-	strcpy(tunnelPath + dirLen, "gen4-modern-wifi-tunnel-3ds.bin");
-	u32 tunnelSize;
-	u8 *tunnel = load(tunnelPath, &tunnelSize);
+	inputPath = malloc(dirLen + 64);
+	memcpy(inputPath, argv[2], dirLen);
+	strcpy(inputPath + dirLen, "gen4-modern-wifi-input-3ds.bin");
+	u32 inputSize;
+	u8 *input = load(inputPath, &inputSize);
 	memcpy(code, before, total);
-	optionsText = "modern_wifi = 1\ntunneling = 1\n";
+	optionsText = "modern_wifi = 1\nremote_input = 1\n";
 	addTwlWifi(code, total);
-	CHECK(rd(dslFile + 8) == tunnelSize && rd(dslFile + 12) == 0);
+	CHECK(rd(dslFile + 8) == inputSize && rd(dslFile + 12) == 0);
 	const u8 *module = program + rd(dslFile + 4);
-	CHECK(memcmp(module, tunnel, 16) == 0 && memcmp(module + 24, tunnel + 24, tunnelSize - 24) == 0);
-	CHECK(rd(module + 16) == tunnelSize); // fileSize
+	CHECK(memcmp(module, input, 16) == 0 && memcmp(module + 24, input + 24, inputSize - 24) == 0);
+	CHECK(rd(module + 16) == inputSize); // fileSize
 	u32 sum = 0x4D575344u;
-	for(u32 i = 24; i < tunnelSize; i += 4) sum = (sum << 1 | sum >> 31) + rd(module + i);
+	for(u32 i = 24; i < inputSize; i += 4) sum = (sum << 1 | sum >> 31) + rd(module + i);
 	CHECK(rd(module + 20) == sum);
 	optionsText = "modern_wifi = 1\n";
-	tunnelPath = NULL;
+	inputPath = NULL;
 
 	// A launcher where the code is different stays unchanged.
 	memcpy(code, before, total);

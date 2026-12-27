@@ -34,10 +34,9 @@ address, which is why there is one file per console (see `CMakeLists.txt`).
 Then turn on Modern Wi-Fi in Rosalina's menu (3DS) or in TWiLight Menu++'s settings (3DS and DSi). Both keep the
 options in `sd:/_nds/wifi_options.ini`, and without that file it stays off.
 
-The other options have their own files in `build/bin`, which go to `sd:/_nds/` too:
-`gen4-modern-wifi-tunnel-3ds.bin` and `gen4-modern-wifi-tunnel-dsi.bin` for local wireless tunneling (still a
-placeholder that does nothing). The loaders put each into its slot below the core when its option is on
-(`include/ds_wifi_module.h`).
+Remote input has its own files in `build/bin`, which go to `sd:/_nds/` too: `gen4-modern-wifi-input-3ds.bin` and
+`gen4-modern-wifi-input-dsi.bin` (still a placeholder that does nothing). The loaders put them into their slot below the
+core when the option is on (`include/ds_wifi_module.h`).
 
 ## Interface
 

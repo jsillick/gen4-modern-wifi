@@ -24,7 +24,7 @@ static void check(const char *path, uint32_t coreStart)
 
 	const uint32_t slot = DSW_MODULE_SLOT(coreStart, 0);
 	assert(size >= W_COUNT * 4 && size % 4 == 0);
-	assert(words[W_MAGIC] == DSW_MODULE_MAGIC && words[W_OPTION] == DSW_OPT_TUNNELING);
+	assert(words[W_MAGIC] == DSW_MODULE_MAGIC && words[W_OPTION] == DSW_OPT_REMOTE_INPUT);
 	assert(words[W_START] == slot && words[W_END] >= slot + size && words[W_END] <= slot + DSW_MODULE_SIZE);
 	assert(words[W_FILE_SIZE] == 0 && words[W_SUM] == 0);
 	assert(words[W_INIT] > slot && words[W_INIT] < slot + size && words[W_RUN] > slot && words[W_RUN] < slot + size);
@@ -40,9 +40,9 @@ static void check(const char *path, uint32_t coreStart)
 int main(int argc, char **argv)
 {
 	assert(argc == 3);
-	assert(DSW_MODULE_SLOT(0x0DFCC000u, 0) == 0x0DFAC000u && DSW_MODULE_SLOT(0x0DFCC000u, 1) == 0x0DF8C000u);
-	assert(DSW_MODULES_START(0x0CF98000u) == 0x0CF58000u);
-	assert(dswModuleOption(0) == DSW_OPT_TUNNELING && dswModuleOption(1) == DSW_OPT_REMOTE_INPUT);
+	assert(DSW_MODULE_SLOT(0x0DFCC000u, 0) == 0x0DFAC000u);
+	assert(DSW_MODULES_START(0x0CF98000u) == 0x0CF78000u);
+	assert(dswModuleOption(0) == DSW_OPT_REMOTE_INPUT);
 	check(argv[1], 0x0DFCC000u);
 	check(argv[2], 0x0CF98000u);
 	return 0;
