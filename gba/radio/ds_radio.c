@@ -63,6 +63,7 @@
 #define W_US_COMPARECNT (0x80EAu)
 #define W_CONFIG_0EC    (0x80ECu)
 #define W_CMD_COUNTCNT  (0x80EEu)
+#define W_US_COUNT0     (0x80F8u)
 #define W_PRE_BEACON    (0x8110u)
 #define W_POST_BEACON   (0x8134u)
 #define W_CONFIG_140    (0x8140u)
@@ -105,6 +106,7 @@
 
 #define BB_REGS         (0x69u)
 #define BB_CCA          (0x13u)
+#define BB_ID2          (0x5Du)
 #define BB_GAIN         (0x1Eu)
 #define BB_ENERGY       (0x35u)
 
@@ -373,6 +375,56 @@ static bool startMac(void)
 	return false;
 }
 
+// The Atheros chip might look at the switch only when it leaves the reset, so most ways also reset it.
+static void connectBaseband(const u32 way)
+{
+	switch(way)
+	{
+		case 0: // Only the switch.
+			REG_WIFI_NRST  = g_oldNrst | 1u;
+			REG_WIFI_POWER = 1;
+			REG_WIFI_IFACE = 1;
+			g_host.sleepUs(10000);
+			break;
+		case 1: // Reset after the switch.
+			REG_WIFI_IFACE = 1;
+			g_host.sleepUs(1000);
+			REG_WIFI_NRST = g_oldNrst & ~1u;
+			g_host.sleepUs(10000);
+			REG_WIFI_NRST = g_oldNrst | 1u;
+			g_host.sleepUs(50000);
+			break;
+		case 2: // In reset the whole time.
+			REG_WIFI_NRST = g_oldNrst & ~1u;
+			g_host.sleepUs(50000);
+			break;
+		default: // Also turns the power off. 4: With more time.
+		{
+			const u32 us = (way == 3 ? 20000 : 300000);
+			REG_WIFI_NRST  = g_oldNrst & ~1u;
+			REG_WIFI_IFACE = 0;
+			REG_WIFI_POWER = 0;
+			g_host.sleepUs(us);
+			REG_WIFI_IFACE = 1;
+			REG_WIFI_POWER = 1;
+			g_host.sleepUs(us);
+			REG_WIFI_NRST = g_oldNrst | 1u;
+			g_host.sleepUs(us);
+		}
+	}
+}
+
+// Leaves the Atheros chip the way it was. It has to start again if it was reset.
+static void disconnectBaseband(void)
+{
+	REG_WIFI_NRST = g_oldNrst & ~1u;
+	g_host.sleepUs(10000);
+	REG_WIFI_IFACE = g_oldIface;
+	REG_WIFI_POWER = g_oldPower;
+	g_host.sleepUs(1000);
+	REG_WIFI_NRST = g_oldNrst;
+}
+
 static bool hasRadio(void)
 {
 	return g_info.id != 0 && g_info.id != 0xFFFF;
@@ -398,6 +450,36 @@ static void nextStep(const DsRadioStep step)
 	if(g_host.step != NULL) g_host.step(step);
 }
 
+static bool hasBaseband(const u32 id)
+{
+	return id != 0 && id != 0xFF;
+}
+
+static bool tryBaseband(DsRadioWay *const way)
+{
+	wr(W_MODE_RST, 0xFFFF);
+	resetMac();
+	wr(W_POWER_US, 0);
+	g_host.sleepUs(8000);
+	wr(W_BB_POWER, 0);
+
+	wr(W_US_COUNTCNT, 1);
+	const u32 start = rd(W_US_COUNT0);
+	g_host.sleepUs(1000);
+	way->clock = rd(W_US_COUNT0) - start;
+	wr(W_US_COUNTCNT, 0);
+
+	u32 id = 0, id2 = 0;
+	const bool ok = bbRead(0, &id) && bbRead(BB_ID2, &id2);
+	way->tried       = true;
+	way->iface       = REG_WIFI_IFACE;
+	way->nrst        = REG_WIFI_NRST;
+	way->rfPins      = rd(W_RF_PINS);
+	way->baseband[0] = id;
+	way->baseband[1] = id2;
+	return ok;
+}
+
 u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, const u32 channel)
 {
 	if(g_on) dsRadioStop();
@@ -417,10 +499,7 @@ u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, con
 	g_oldIface = REG_WIFI_IFACE;
 	g_oldNrst  = REG_WIFI_NRST;
 	g_on = true;
-	REG_WIFI_NRST  = g_oldNrst | 1u; // The same state as in DS mode.
-	REG_WIFI_POWER = 1;
-	REG_WIFI_IFACE = 1;
-	g_host.sleepUs(10000);
+	connectBaseband(0);
 
 	nextStep(DS_RADIO_ID);
 	g_info.id = rd(W_ID);
@@ -434,11 +513,16 @@ u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, con
 	if(!testRam()) return fail(DS_RADIO_RAM);
 
 	nextStep(DS_RADIO_BASEBAND);
-	wr(W_BB_POWER, 0);
-	u32 reg, reg1;
-	if(!bbRead(0, &reg) || !bbRead(1, &reg1)) return fail(DS_RADIO_BASEBAND);
+	u32 reg = 0xFF, reg1;
+	for(u32 i = 0; i < DS_RADIO_NUM_WAYS && !hasBaseband(reg); i++)
+	{
+		if(i != 0) connectBaseband(i);
+		if(!tryBaseband(&g_info.ways[i])) return fail(DS_RADIO_BASEBAND);
+		reg = g_info.ways[i].baseband[0];
+	}
 	g_info.baseband = reg;
-	if(!bbWrite(1, reg1 & 0x7Fu) || !bbWrite(1, reg1)) return fail(DS_RADIO_BASEBAND);
+	if(!hasBaseband(reg)) return fail(DS_RADIO_BASEBAND);
+	if(!bbRead(1, &reg1) || !bbWrite(1, reg1 & 0x7Fu) || !bbWrite(1, reg1)) return fail(DS_RADIO_BASEBAND);
 	g_host.sleepUs(40000);
 
 	nextStep(DS_RADIO_RF);
@@ -448,7 +532,12 @@ u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, con
 	initMac();
 	wr(W_BB_MODE, 0x0100);
 	for(u32 i = 0; i < BB_REGS; i++) if(!bbWrite(i, g_cal[CAL_BASEBAND + i])) return fail(DS_RADIO_SETTINGS);
-	if(!bbRead(BB_REGS - 1, &reg) || reg != g_cal[CAL_BASEBAND + BB_REGS - 1]) return fail(DS_RADIO_SETTINGS);
+	for(u32 i = 0; i < BB_REGS; i++)
+	{
+		if(!bbRead(i, &reg)) return fail(DS_RADIO_SETTINGS);
+		if(reg != g_cal[CAL_BASEBAND + i]) g_info.bbDifferent++;
+	}
+	if(g_info.bbDifferent > BB_REGS / 2) return fail(DS_RADIO_SETTINGS);
 	wrMac(W_MACADDR, g_info.mac);
 	wr(W_TX_RETRYLIMIT, 7);
 	wr(W_MODE_WEP, 1u<<3 | 2u); // Never sleep.
@@ -472,9 +561,7 @@ void dsRadioStop(void)
 		wr(W_BB_POWER, 0x800D);
 		wr(W_POWER_US, 1);
 	}
-	REG_WIFI_IFACE = g_oldIface;
-	REG_WIFI_POWER = g_oldPower;
-	REG_WIFI_NRST  = g_oldNrst;
+	disconnectBaseband();
 }
 
 bool dsRadioCanSend(void)

@@ -114,6 +114,9 @@ static void showRegisters(const u32 num)
 	hex(info->id, 4);
 	text("  baseband ");
 	hex(info->baseband, 2);
+	text(" (");
+	dec(info->bbDifferent);
+	text(")");
 	text("  RF type ");
 	dec(info->rfType);
 	line(num + 1);
@@ -137,12 +140,37 @@ static void showRegisters(const u32 num)
 	hex(info->txBusy, 4);
 }
 
+// One line for each way to connect the baseband chip.
+static void showWays(const u32 num)
+{
+	const DsRadioInfo *const info = dsRadioGetInfo();
+	for(u32 i = 0; i < DS_RADIO_NUM_WAYS; i++)
+	{
+		const DsRadioWay *const way = &info->ways[i];
+		line(num + i);
+		if(!way->tried) continue;
+		dec(i);
+		text(": sw ");
+		hex(way->iface, 1);
+		text(" ");
+		hex(way->nrst, 1);
+		text(" clk ");
+		dec(way->clock);
+		text(" bb ");
+		hex(way->baseband[0], 2);
+		text(" ");
+		hex(way->baseband[1], 2);
+		text(" pins ");
+		hex(way->rfPins, 4);
+	}
+}
+
 void __attribute__((noreturn)) radioTestMain(void *arg)
 {
 	linkThreadStart(arg);
 
 	line(0);
-	text("DS radio test 2");
+	text("DS radio test 3");
 	line(1);
 	text("before: switch ");
 	hex(REG16(0x47014), 4);
@@ -159,6 +187,19 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 		text("FAILED: ");
 		text(g_steps[res]);
 		showRegisters(3);
+		showWays(8);
+		// Unknown registers for the local wireless of the DS. Could hang, so everything else is on the screen already.
+		line(14);
+		text("Reading MP registers");
+		show();
+		sleepMs(1000);
+		line(14);
+		text("MP ");
+		for(u32 i = 0; i < 6; i++)
+		{
+			hex(REG16(0x65000 + i * 2), 4);
+			text(" ");
+		}
 		while(1)
 		{
 			show();
@@ -171,7 +212,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	u8 peer[6] = {0}, from[6];
 	bool hasPeer = false, waiting = false, answer = false;
 	u32 num = 0, good = 0, lost = 0, wrong = 0, sumUs = 0, minUs = ~0u, maxUs = 0;
-	u32 pingTime = 0, ms = 0, lastHello = 0, lastScreen = 0, lastPeer = 0, rest = 0, lastTicks = ticks(), hellos = 0;
+	u32 pingTime = 0, ms = 0, lastHello = 0, lastScreen = 0, lastPeer = 0, rest = 0, lastTicks = ticks(), hellos = 0, way = 0;
 	static Packet out, pong, in;
 	for(u32 i = 0; i < PING_SIZE / 4 - 2; i++) out.fill[i] = i * 0x01234567u;
 	while(1)
@@ -245,6 +286,10 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			lastScreen = ms;
 			const DsRadioInfo *const info = dsRadioGetInfo();
 			showRegisters(3);
+			line(17);
+			text("Way ");
+			for(u32 i = 0; i < DS_RADIO_NUM_WAYS; i++) if(info->ways[i].tried) way = i;
+			dec(way);
 			line(7);
 			text("Packets of other networks: ");
 			dec(info->foreign);

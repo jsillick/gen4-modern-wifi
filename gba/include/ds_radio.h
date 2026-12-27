@@ -30,6 +30,17 @@ typedef struct
 	void (*step)(DsRadioStep s); // Before each step, can be NULL.
 } DsRadioHost;
 
+// Ways to connect the baseband chip. It's a part of the Atheros chip in the 3DS and it's not known yet what that needs.
+#define DS_RADIO_NUM_WAYS         (5u)
+typedef struct
+{
+	bool tried;
+	u16 iface, nrst; // The antenna switch and the reset line of the Atheros chip, while the radio was on.
+	u16 clock;       // How far the clock of the radio went in 1 ms.
+	u16 rfPins;
+	u8 baseband[2];  // Register 0 and 0x5D. 0xFF: No answer.
+} DsRadioWay;
+
 typedef struct
 {
 	u16 id;          // 0x1440: DS, 0xC340: DS Lite and later.
@@ -45,6 +56,8 @@ typedef struct
 	u16 lastStatus;  // What the hardware said about the last one.
 	// Registers from the last call of dsRadioGetInfo(), or from before the radio was turned off.
 	u16 rfPins, rfStatus, powerState, txBusy;
+	u16 bbDifferent; // Baseband registers that don't have the value that was written. Some are read only.
+	DsRadioWay ways[DS_RADIO_NUM_WAYS];
 } DsRadioInfo;
 
 // calibration: DS_RADIO_CALIBRATION_SIZE bytes, copied. channel: 1-13.
