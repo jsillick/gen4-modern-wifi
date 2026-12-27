@@ -41,6 +41,8 @@
 #include "game_link.h"
 #include "gba_host.h"
 #include "gba_wifi.h"
+#include "wifi_code.h"
+#include "radio_link.h"
 
 #define RUN_US           (10000u)
 #define UPDATE_NS        (1000000ll)
@@ -69,11 +71,12 @@ static u32 getTicks(void)
     return (u32)svcGetSystemTick();
 }
 
-static const GbaApi *startWifiCode(void)
+const GbaApi *startWifiCode(bool dsRadio)
 {
     GbaHost host = {.ioBase = IO_COMMON_BASE, .getTicks = getTicks, .ticksPerMs = TICKS_PER_MS,
                     .networks = __data__.networks, .firmware = __data__.firmware, .firmwareSize = __data__.firmwareSize,
-                    .peerSend = linkSendPacket, .peerReceive = linkReceivePacket};
+                    .peerSend = linkSendPacket, .peerReceive = linkReceivePacket,
+                    .dsRadio = dsRadio};
     for(u32 i = 0; i < 16; i++) host.random[i] = __data__.random[i];
 
     const GbaStartFunc start = (GbaStartFunc)(uintptr_t)g_wifiCode;
@@ -115,7 +118,10 @@ static void showFailed(u32 error)
 static void threadMain(void *arg)
 {
     linkThreadStart(arg);
-    const GbaApi *api = startWifiCode();
+    // Remote input needs a network. Without it the consoles talk directly to each other.
+    if(g_remoteInput == 0) radioLinkMain();
+
+    const GbaApi *api = startWifiCode(false);
     const GbaState *s = api->state;
     bool connected = false, failed = false;
     u32 failures = 0, home = 0, power = 0;

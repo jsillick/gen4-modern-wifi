@@ -43,8 +43,7 @@ u32 wifiUpdate(const u32 ms)
 	if(g_failUpdate) { g_failUpdate = 0; g_on = false; return WIFI_ERR_DISCONNECTED; }
 	return 0;
 }
-static u32 g_prepared; u32 wifiPrepareDsRadio(const u32 flags) { TIMER_sleepMs(50); CHECK(flags == 3); return ++g_prepared == 2 ? 4 : 0; }
-static uint32_t dsRadioFlags(void) { return 3; }
+static u32 g_prepared; u32 wifiPrepareDsRadio(void) { TIMER_sleepMs(50); return ++g_prepared == 2 ? 4 : 0; }
 void wifiStop(void) { g_stops++; g_on = false; }
 static u32 g_sent; static char g_sentData[8];
 void netSendPeer(const void *const data, const u32 size) { CHECK(g_on && size == 5); g_sent++; memcpy(g_sentData, data, size); }
@@ -74,7 +73,7 @@ int main(int argc, char **argv)
 	if(!noConfig) { memcpy(networks[0].ssid, "Home", 4); networks[0].ssidSize = 4; memset(networks[0].pmk, 0xAB, 32); }
 	const bool dsRadio = argc > 1 && strcmp(argv[1], "ds_radio") == 0;
 	if(dsRadio) memset(networks, 0, sizeof(networks)); // Not needed there.
-	const GbaHost host = {0x1234, getTicks, 1000, {1, 2, 3}, networks, fw, noFw ? 0 : 4, peerSend, peerReceive, dsRadio ? dsRadioFlags : NULL};
+	const GbaHost host = {0x1234, getTicks, 1000, {1, 2, 3}, networks, fw, noFw ? 0 : 4, peerSend, peerReceive, dsRadio};
 	api = startC(&host);
 	getcontext(&g_coCtx); g_coCtx.uc_stack.ss_sp = g_coStack; g_coCtx.uc_stack.ss_size = sizeof(g_coStack); makecontext(&g_coCtx, coMain, 0);
 	const GbaState *const st = api->state;

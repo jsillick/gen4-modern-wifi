@@ -163,6 +163,11 @@ void linkReceivePacket(const void *packet, u32 size)
     if(g_patched) g3Receive(&g_tunnel, getMs(), packet, size);
 }
 
+void linkSetResendMs(u32 ms)
+{
+    g_tunnel.resendMs = ms;
+}
+
 void linkPatchGame(void)
 {
     // Other consoles see these numbers. The Wi-Fi code also uses the random ones for its keys, so don't show them directly.

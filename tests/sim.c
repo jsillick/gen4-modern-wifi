@@ -550,12 +550,12 @@ int main(int argc, char **argv)
 		for(u32 i = 1; i <= 2; i++)
 		{
 			hostLeft = false; intsOff = 0; socSleep = 3; socScratch = 0xFF;
-			CHECK(wifiPrepareDsRadio(WIFI_DS_RADIO_SLEEP | WIFI_DS_RADIO_EXIT) == 0);
+			CHECK(wifiPrepareDsRadio() == 0);
 			CHECK(uploads == i && hostLeft && intsOff == 4 && qHead == qTail && socSleep == 2 && socScratch == scratch);
 			CHECK(*(vu16*)(g_ioBase + 0x47014) == 0 && *(vu8*)(g_ioBase + 0x40180) == 1 && *(vu16*)(g_ioBase + 0x47028) == 1);
 		}
 		hostLeft = false; g_firmwareSize = 0;
-		CHECK(wifiPrepareDsRadio(3) == AR6K_ERR_FW_FILE && *(vu16*)(g_ioBase + 0x47028) == 0);
+		CHECK(wifiPrepareDsRadio() == AR6K_ERR_FW_FILE && *(vu16*)(g_ioBase + 0x47028) == 0);
 		printf("OK\n"); return 0;
 	}
 	if(strcmp(mode, "peer") == 0) { testPeer(); printf("OK\n"); return 0; }

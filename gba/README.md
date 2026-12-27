@@ -1,11 +1,15 @@
 # GBA games on the 3DS
 
 `gen4-modern-wifi-gba.bin` runs next to a GBA game on the 3DS. Luma3DS adds it to AgbBg, the only process on the ARM11 in
-GBA mode (`../include/gba_wifi.h`). It has 3 parts:
+GBA mode (`../include/gba_wifi.h`). It has these parts:
 
 - `source/`: The main program. Shows messages on the bottom screen, presses buttons for remote input, and connects
   the game with the other console (`game_link.c`, `gen3_tunnel.c`). `gen3_patch.c` changes the game after AgbBg has
   loaded it.
+- `radio/`: The radio of the DS, for the link without a router (`source/radio_link.c`). It's a part of the 3DS's Wi-Fi chip
+  and only gets a clock after that chip has started its firmware, so the Wi-Fi code does that first. `ds-radio-test.bin`
+  runs `radio/test.c` in any GBA game instead: Two consoles look for each other and show how well the connection works.
+  Luma3DS only loads it if it replaces `gen4-modern-wifi-gba.bin`.
 - `wifi/`: The Wi-Fi code, built from here and `../source/wifi`. It has its own stack and gets some time regularly.
 - `game/`: Code that is added to the game, for its own processor. It replaces `LinkMain1()`, `LinkVSync()`,
   `GetMultiplayerId()` and `GetSioMultiSI()`.

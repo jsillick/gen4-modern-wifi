@@ -346,22 +346,18 @@ u32 wifiStart(void)
 }
 
 #ifdef __ARM11__
-static u32 prepareDsRadio(const u32 flags)
+static u32 prepareDsRadio(void)
 {
 	TRY(startChip());
-	if(flags & WIFI_DS_RADIO_SLEEP) TRY(AR6K_allowSleep());
-	if(flags & WIFI_DS_RADIO_EXIT)
-	{
-		TRY(AR6K_wmiHostExit());
-		TRY(AR6K_htcStop());
-	}
-	return 0;
+	TRY(AR6K_allowSleep());
+	TRY(AR6K_wmiHostExit());
+	return AR6K_htcStop();
 }
 
-u32 wifiPrepareDsRadio(const u32 flags)
+u32 wifiPrepareDsRadio(void)
 {
 	g_running = g_chipReady = false;
-	const u32 res = prepareDsRadio(flags);
+	const u32 res = prepareDsRadio();
 	if(res != 0) turnOff();
 	return res;
 }

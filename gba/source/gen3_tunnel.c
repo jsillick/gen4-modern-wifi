@@ -30,7 +30,7 @@
 
 #include "gen3_tunnel.h"
 
-#define SEND_MS       (16u)    // While something is not acknowledged.
+#define SEND_MS       (16u)    // See resendMs.
 #define IDLE_MS       (100u)   // Otherwise, if the link is open or was open recently.
 #define SEEN_MS       (2000u)  // How long a waiting player stays visible.
 #define LOST_MS       (10000u)
@@ -106,6 +106,7 @@ void g3Init(G3Tunnel *t, uint32_t random1, uint32_t random2)
     for(uint32_t i = 0; i < sizeof(*t); i++) ((uint8_t *)t)[i] = 0;
     t->console = random1;
     t->session = random2 | 1;
+    t->resendMs = SEND_MS;
 }
 
 void g3Game(G3Tunnel *t, const G3Request *request, G3Reply *reply)
@@ -238,7 +239,7 @@ uint32_t g3Send(G3Tunnel *t, uint32_t now, G3Packet *p)
     if(!active && !t->send) return 0;
 
     const uint32_t waiting = (t->paired != 0 && !t->gone ? t->own - t->acked : 0);
-    if(!t->send && now - t->sendTime < (waiting != 0 ? SEND_MS : IDLE_MS)) return 0;
+    if(!t->send && now - t->sendTime < (waiting != 0 ? t->resendMs : IDLE_MS)) return 0;
     t->send = false;
     t->sendTime = now;
 

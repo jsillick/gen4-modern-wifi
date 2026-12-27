@@ -26,9 +26,9 @@ typedef struct
 	uint32_t (*peerSend)(void *packet);                      // Fills in up to GBA_MAX_PEER_PACKET bytes, returns the size or 0.
 	void (*peerReceive)(const void *packet, uint32_t size);  // The packet is aligned to 4 bytes.
 
-	// NULL for normal Wi-Fi. Otherwise it only prepares the chip for the radio of the DS, see wifiPrepareDsRadio(). This
-	// returns the flags. If run() is called again after that, it starts over.
-	uint32_t (*dsRadioFlags)(void);
+	// 0: Normal Wi-Fi. 1: Only prepares the chip for the radio of the DS, see wifiPrepareDsRadio(). If run() is called again
+	// after that, it starts over.
+	uint32_t dsRadio;
 } GbaHost;
 
 typedef struct

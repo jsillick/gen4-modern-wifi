@@ -63,6 +63,7 @@ typedef struct
 
 	bool send;             // There is something new for the other console.
 	uint32_t sendTime;
+	uint32_t resendMs;     // While something is not acknowledged. Can be changed after g3Init().
 
 	// Mailbox.
 	uint32_t pos, out;

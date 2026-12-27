@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // See ds_radio.h. Each packet is a data frame like in an ad-hoc network, with our own fixed network ID (BSSID). So the
-// consoles don't have to join anything. The radio repeats a packet until the other one confirms it.
+// consoles don't have to join anything.
 //
 // All registers and the RAM of the radio only work with 16 bit accesses.
 
@@ -17,7 +17,7 @@
 #define RAM_SIZE        (0x2000u)
 #define RAM(offset)     (0x4000u + (offset))
 #define TX_START        (0u)      // One packet.
-#define RX_START        (0x0C00u) // Ring buffer.
+#define RX_START        (0x0400u) // Ring buffer.
 #define RX_END          (0x1F60u) // The rest is for the hardware.
 
 // Names from GBATEK.
@@ -63,7 +63,6 @@
 #define W_US_COMPARECNT (0x80EAu)
 #define W_CONFIG_0EC    (0x80ECu)
 #define W_CMD_COUNTCNT  (0x80EEu)
-#define W_US_COUNT0     (0x80F8u)
 #define W_PRE_BEACON    (0x8110u)
 #define W_POST_BEACON   (0x8134u)
 #define W_CONFIG_140    (0x8140u)
@@ -105,8 +104,8 @@
 #define CAL_T2_CHANNEL2 (0x154u)
 
 #define BB_REGS         (0x69u)
+#define BB_ID           (0x6Du)    // Register 0.
 #define BB_CCA          (0x13u)
-#define BB_ID2          (0x5Du)
 #define BB_GAIN         (0x1Eu)
 #define BB_ENERGY       (0x35u)
 
@@ -122,7 +121,8 @@
 #define FCS_SIZE        (4u)
 #define FC_DATA         (0x0008u)  // From station to station.
 #define FC_MASK         (0x03FCu)  // Type, subtype and direction.
-#define MAGIC           (0x4733u)  // "3G", in front of our data. The other half is the size.
+#define MAGIC           (0x4734u)  // In front of our data. Then its size, checksum and the data.
+#define OUR_HEADER      (6u)
 #define MAX_FRAME       (2346u)
 #define BUSY_US         (5u)       // The busy flags are not set immediately after starting something.
 #define SEND_MS         (100u)
@@ -209,18 +209,22 @@ static u32 calBytes(const u32 offset, const u32 size)
 	return val;
 }
 
+static u32 crc16(u32 crc, const u8 *const data, const u32 size)
+{
+	for(u32 i = 0; i < size; i++)
+	{
+		crc ^= data[i];
+		for(u32 j = 0; j < 8; j++) crc = crc>>1 ^ (crc & 1u ? 0xA001u : 0);
+	}
+	return crc;
+}
+
 // The checksum is only over the real data. Also checks everything that is used as a size later.
 static bool checkCalibration(void)
 {
 	const u32 size = cal16(CAL_SIZE);
 	if(size < 0x60 || size > DS_RADIO_CALIBRATION_SIZE - CAL_SIZE) return false;
-	u32 crc = 0;
-	for(u32 i = 0; i < size; i++)
-	{
-		crc ^= g_cal[CAL_SIZE + i];
-		for(u32 j = 0; j < 8; j++) crc = crc>>1 ^ (crc & 1u ? 0xA001u : 0);
-	}
-	if(crc != cal16(CAL_CRC)) return false;
+	if(crc16(0, &g_cal[CAL_SIZE], size) != cal16(CAL_CRC)) return false;
 
 	const u32 entries = g_cal[CAL_RF_ENTRIES], entrySize = ((g_cal[CAL_RF_BITS] & 0x3Fu) + 7) / 8;
 	switch(g_cal[CAL_RF_TYPE])
@@ -375,16 +379,17 @@ static bool startMac(void)
 	return false;
 }
 
-// The Atheros chip must not be reset after prepare(), that would erase its firmware. The times are from the 3DS system.
-static void connectBaseband(const u32 way)
+// The order and the times are from the 3DS system.
+static bool connectBaseband(void)
 {
 	REG_WIFI_IFACE = 0;
 	REG_WIFI_POWER = 1;
 	g_host.sleepUs(5000);
-	g_host.prepare(way);
-	g_host.sleepUs(way == 1 ? 500000 : 4000);
+	if(!g_host.prepare()) return false;
+	g_host.sleepUs(4000);
 	REG_WIFI_IFACE = 1;
-	g_host.sleepUs(way == 1 ? 500000 : 5000);
+	g_host.sleepUs(5000);
+	return true;
 }
 
 // Leaves the Atheros chip the way it was. It has to start again if it was reset.
@@ -423,36 +428,6 @@ static void nextStep(const DsRadioStep step)
 	if(g_host.step != NULL) g_host.step(step);
 }
 
-static bool hasBaseband(const u32 id)
-{
-	return id != 0 && id != 0xFF;
-}
-
-static bool tryBaseband(DsRadioWay *const way)
-{
-	wr(W_MODE_RST, 0xFFFF);
-	resetMac();
-	wr(W_POWER_US, 0);
-	g_host.sleepUs(8000);
-	wr(W_BB_POWER, 0);
-
-	wr(W_US_COUNTCNT, 1);
-	const u32 start = rd(W_US_COUNT0);
-	g_host.sleepUs(1000);
-	way->clock = rd(W_US_COUNT0) - start;
-	wr(W_US_COUNTCNT, 0);
-
-	u32 id = 0, id2 = 0;
-	const bool ok = bbRead(0, &id) && bbRead(BB_ID2, &id2);
-	way->tried       = true;
-	way->iface       = REG_WIFI_IFACE;
-	way->nrst        = REG_WIFI_NRST;
-	way->rfPins      = rd(W_RF_PINS);
-	way->baseband[0] = id;
-	way->baseband[1] = id2;
-	return ok;
-}
-
 u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, const u32 channel)
 {
 	if(g_on) dsRadioStop();
@@ -467,12 +442,16 @@ u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, con
 	nextStep(DS_RADIO_CALIBRATION);
 	if(channel < 1 || channel > 13 || !checkCalibration()) return DS_RADIO_CALIBRATION;
 
-	nextStep(DS_RADIO_SWITCH);
+	nextStep(DS_RADIO_CHIP);
 	g_oldPower = REG_WIFI_POWER;
 	g_oldIface = REG_WIFI_IFACE;
 	g_oldNrst  = REG_WIFI_NRST;
 	g_on = true;
-	connectBaseband(0);
+	if(!connectBaseband())
+	{
+		dsRadioStop();
+		return DS_RADIO_CHIP;
+	}
 
 	nextStep(DS_RADIO_ID);
 	g_info.id = rd(W_ID);
@@ -486,16 +465,11 @@ u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, con
 	if(!testRam()) return fail(DS_RADIO_RAM);
 
 	nextStep(DS_RADIO_BASEBAND);
-	u32 reg = 0xFF, reg1;
-	for(u32 i = 0; i < DS_RADIO_NUM_WAYS && !hasBaseband(reg); i++)
-	{
-		if(i != 0) connectBaseband(i);
-		if(!tryBaseband(&g_info.ways[i])) return fail(DS_RADIO_BASEBAND);
-		reg = g_info.ways[i].baseband[0];
-	}
+	wr(W_BB_POWER, 0);
+	u32 reg, reg1;
+	if(!bbRead(0, &reg) || !bbRead(1, &reg1)) return fail(DS_RADIO_BASEBAND);
 	g_info.baseband = reg;
-	if(!hasBaseband(reg)) return fail(DS_RADIO_BASEBAND);
-	if(!bbRead(1, &reg1) || !bbWrite(1, reg1 & 0x7Fu) || !bbWrite(1, reg1)) return fail(DS_RADIO_BASEBAND);
+	if(reg != BB_ID || !bbWrite(1, reg1 & 0x7Fu) || !bbWrite(1, reg1)) return fail(DS_RADIO_BASEBAND);
 	g_host.sleepUs(40000);
 
 	nextStep(DS_RADIO_RF);
@@ -537,6 +511,12 @@ void dsRadioStop(void)
 	disconnectBaseband();
 }
 
+bool dsRadioIsOk(void)
+{
+	u32 id;
+	return g_on && rd(W_ID) == g_info.id && rd(W_MODE_RST) == 1 && bbRead(0, &id) && id == BB_ID;
+}
+
 bool dsRadioCanSend(void)
 {
 	if(!g_on) return false;
@@ -558,26 +538,26 @@ bool dsRadioCanSend(void)
 	return true;
 }
 
-bool dsRadioSend(const u8 to[6], const void *const data, const u32 size)
+bool dsRadioSend(const void *const data, const u32 size)
 {
 	if(size == 0 || size > DS_RADIO_MAX_DATA || !dsRadioCanSend()) return false;
 
 	const u32 frame = RAM(TX_START + HEADER_SIZE);
 	for(u32 i = 0; i < HEADER_SIZE; i += 2) wr(RAM(TX_START + i), 0);
 	wr(RAM(TX_START + TX_RATE), RATE_2MBIT);
-	wr(RAM(TX_START + TX_SIZE), IEEE_SIZE + 4 + size + FCS_SIZE);
+	wr(RAM(TX_START + TX_SIZE), IEEE_SIZE + OUR_HEADER + size + FCS_SIZE);
 	wr(frame, FC_DATA);
 	wr(frame + 2, 0); // Duration and later the number come from the hardware.
-	wrMac(frame + 4, (to != NULL ? to : g_broadcast));
+	wrMac(frame + 4, g_broadcast);
 	wrMac(frame + 10, g_info.mac);
 	wrMac(frame + 16, g_bssid);
 	wr(frame + 22, 0);
 	wr(frame + 24, MAGIC);
 	wr(frame + 26, size);
 	const u8 *const bytes = data;
-	for(u32 i = 0; i < size; i += 2) wr(frame + 28 + i, bytes[i] | (i + 1 < size ? (u32)bytes[i + 1]<<8 : 0));
+	wr(frame + 28, crc16(size, bytes, size));
+	for(u32 i = 0; i < size; i += 2) wr(frame + 30 + i, bytes[i] | (i + 1 < size ? (u32)bytes[i + 1]<<8 : 0));
 
-	wr(W_TX_RETRYLIMIT, 0x0707);
 	wr(W_TXBUF_LOC3, TX_ENABLE | TX_START / 2);
 	wr(W_TXREQ_SET, 0xD);
 	g_sendTime = g_host.getMs();
@@ -626,15 +606,18 @@ u32 dsRadioReceive(u8 from[6], void *const data)
 		const u32 frame = HEADER_SIZE;
 		u8 bssid[6];
 		rxCopy(pos, frame + 16, bssid, 6);
-		const u32 dataSize = (size >= IEEE_SIZE + 4 ? rxRead(pos, frame + 26) : 0);
-		bool ours = dataSize != 0 && dataSize <= DS_RADIO_MAX_DATA && dataSize + IEEE_SIZE + 4 <= size &&
+		const u32 dataSize = (size >= IEEE_SIZE + OUR_HEADER ? rxRead(pos, frame + 26) : 0);
+		bool ours = dataSize != 0 && dataSize <= DS_RADIO_MAX_DATA && dataSize + IEEE_SIZE + OUR_HEADER <= size &&
 		            (rxRead(pos, frame) & FC_MASK) == FC_DATA && rxRead(pos, frame + 24) == MAGIC;
 		for(u32 j = 0; j < 6; j++) ours = ours && bssid[j] == g_bssid[j];
 		if(ours)
 		{
 			rxCopy(pos, frame + 10, from, 6);
-			rxCopy(pos, frame + 28, data, dataSize);
-			g_info.received++;
+			rxCopy(pos, frame + 30, data, dataSize);
+			// Also wrong if the hardware has overwritten it because we were too slow.
+			ours = crc16(dataSize, data, dataSize) == rxRead(pos, frame + 28);
+			if(ours) g_info.received++;
+			else     g_info.broken++;
 		}
 		else g_info.foreign++;
 

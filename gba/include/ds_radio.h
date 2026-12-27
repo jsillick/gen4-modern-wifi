@@ -13,7 +13,7 @@ typedef enum
 {
 	DS_RADIO_OK          = 0,
 	DS_RADIO_CALIBRATION = 1, // The data from the flash chip is damaged.
-	DS_RADIO_SWITCH      = 2, // Switches the antenna from the Atheros chip to the radio of the DS.
+	DS_RADIO_CHIP        = 2, // Starts the Atheros chip and then switches the antenna to the radio of the DS.
 	DS_RADIO_ID          = 3, // Reads the ID of the radio.
 	DS_RADIO_RAM         = 4,
 	DS_RADIO_BASEBAND    = 5, // The chip behind the registers. Its first and last register.
@@ -28,20 +28,10 @@ typedef struct
 	void (*sleepUs)(u32 us);     // At least this time.
 	u32 (*getMs)(void);          // Any clock that counts up. May overflow.
 	void (*step)(DsRadioStep s); // Before each step, can be NULL.
-	void (*prepare)(u32 way);    // Starts the Atheros chip. The antenna still belongs to it.
+	// Starts the firmware of the Atheros chip. The radio of the DS is a part of it and gets no clock otherwise. The chip
+	// must not be reset after that. Returns whether it worked.
+	bool (*prepare)(void);
 } DsRadioHost;
-
-// Ways to connect the baseband chip. It's a part of the Atheros chip in the 3DS, which also provides the clock. That chip
-// needs its firmware for it. 0: Like the 3DS system, 1: waits longer, 2: without the exit command, 3: only the firmware.
-#define DS_RADIO_NUM_WAYS         (4u)
-typedef struct
-{
-	bool tried;
-	u16 iface, nrst; // The antenna switch and the reset line of the Atheros chip, while the radio was on.
-	u16 clock;       // How far the clock of the radio went in 1 ms.
-	u16 rfPins;
-	u8 baseband[2];  // Register 0 and 0x5D. 0xFF: No answer.
-} DsRadioWay;
 
 typedef struct
 {
@@ -52,23 +42,25 @@ typedef struct
 	u32 received;    // Packets of the other console.
 	u32 foreign;     // All others, for example of routers.
 	u32 damaged;     // Had to start over with an empty buffer.
-	u32 sent;        // With an answer of the other console's radio, or broadcasts.
-	u32 failed;      // Without one after some tries.
+	u32 broken;      // Packets with a wrong checksum.
+	u32 sent;
+	u32 failed;
 	u32 stuck;       // The hardware never finished these.
 	u16 lastStatus;  // What the hardware said about the last one.
 	// Registers from the last call of dsRadioGetInfo(), or from before the radio was turned off.
 	u16 rfPins, rfStatus, powerState, txBusy;
 	u16 bbDifferent; // Baseband registers that don't have the value that was written. Some are read only.
-	DsRadioWay ways[DS_RADIO_NUM_WAYS];
 } DsRadioInfo;
 
 // calibration: DS_RADIO_CALIBRATION_SIZE bytes, copied. channel: 1-13.
 u32 dsRadioStart(const DsRadioHost *host, const u8 *calibration, u32 channel);
 void dsRadioStop(void);          // Gives the antenna back.
+bool dsRadioIsOk(void);          // False if it has to be started again.
 
 bool dsRadioCanSend(void);       // The last packet is done.
-// to: NULL for everyone. The data doesn't have to be aligned.
-bool dsRadioSend(const u8 to[6], const void *data, u32 size);
+// To everyone in reach. Some packets get lost. The radio could repeat them until the other one confirms them, but most of
+// these confirmations don't arrive on the 3DS, so it only wasted time. The data doesn't have to be aligned.
+bool dsRadioSend(const void *data, u32 size);
 // Returns the size of a packet from the other console or 0. data: DS_RADIO_MAX_DATA bytes.
 u32 dsRadioReceive(u8 from[6], void *data);
 const DsRadioInfo* dsRadioGetInfo(void);

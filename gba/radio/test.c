@@ -7,12 +7,8 @@
 #include "mem_map.h"
 #include "message.h"
 #include "game_link.h"
-#include "gba_wifi.h"
-#include "gba_host.h"
-#include "wifi/wifi.h"
-#include "ds_radio.h"
+#include "radio_link.h"
 
-#define CHANNEL        (7u)
 #define LINE_SIZE      (41u)
 #define NUM_LINES      (18u)
 #define HELLO_MS       (100u)
@@ -24,8 +20,6 @@
 #define REG8(offset)   (*(const vu8*)(IO_COMMON_BASE + (offset)))
 #define REG16(offset)  (*(const vu16*)(IO_COMMON_BASE + (offset)))
 
-extern const GbwData __data__;
-extern const u8 g_wifiCode[];
 
 enum { HELLO = 1, PING = 2, PONG = 3 };
 typedef struct
@@ -47,11 +41,6 @@ static void sleepUs(const u32 us)
 {
 	const u32 start = ticks(), wait = us * (TICKS_PER_MS / 1000 + 1);
 	while(ticks() - start < wait);
-}
-
-static u32 getMs(void)
-{
-	return (u32)(svcGetSystemTick() / TICKS_PER_MS);
 }
 
 static void sleepMs(u32 ms)
@@ -95,7 +84,7 @@ static void show(void)
 
 static const char *const g_steps[] =
 {
-	"everything is ready", "1 calibration data", "2 switch the antenna", "3 radio ID", "4 radio RAM",
+	"everything is ready", "1 calibration data", "2 Wi-Fi chip", "3 radio ID", "4 radio RAM",
 	"5 baseband chip", "6 RF chip", "7 settings", "8 receiver"
 };
 
@@ -107,43 +96,6 @@ static void beforeStep(const DsRadioStep step)
 	text(g_steps[step]);
 	show();
 	sleepMs(200);
-}
-
-// Our normal Wi-Fi code starts the firmware of the Atheros chip.
-static const GbaApi *g_wifi = NULL;
-static u32 g_flags;
-
-static u32 getFlags(void)
-{
-	return g_flags;
-}
-
-static void prepare(const u32 way)
-{
-	static const DswNetwork noNetworks[DSW_MAX_NETWORKS];
-	if(g_wifi == NULL)
-	{
-		GbaHost host = {.ioBase = IO_COMMON_BASE, .getTicks = ticks, .ticksPerMs = TICKS_PER_MS, .networks = noNetworks,
-		                .firmware = __data__.firmware, .firmwareSize = __data__.firmwareSize, .dsRadioFlags = getFlags};
-		for(u32 i = 0; i < 16; i++) host.random[i] = __data__.random[i];
-		g_wifi = ((GbaStartFunc)(uintptr_t)g_wifiCode)(&host);
-	}
-	g_flags = (way <= 1 ? WIFI_DS_RADIO_SLEEP | WIFI_DS_RADIO_EXIT : (way == 2 ? WIFI_DS_RADIO_SLEEP : 0));
-
-	const GbaState *const s = g_wifi->state;
-	const u32 start = getMs(), ready = s->dsRadioReady, failures = s->failures;
-	while(s->dsRadioReady == ready && s->failures == failures && !s->stopped && getMs() - start < 15000) g_wifi->run(1000);
-
-	line(7);
-	text("Atheros: ready ");
-	dec(s->dsRadioReady);
-	text("  failed ");
-	dec(s->failures);
-	text(" (");
-	dec(s->error);
-	text(" in ");
-	dec(s->errorStep);
-	text(")");
 }
 
 static void showRegisters(const u32 num)
@@ -180,37 +132,12 @@ static void showRegisters(const u32 num)
 	hex(info->txBusy, 4);
 }
 
-// One line for each way to connect the baseband chip.
-static void showWays(const u32 num)
-{
-	const DsRadioInfo *const info = dsRadioGetInfo();
-	for(u32 i = 0; i < DS_RADIO_NUM_WAYS; i++)
-	{
-		const DsRadioWay *const way = &info->ways[i];
-		line(num + i);
-		if(!way->tried) continue;
-		dec(i);
-		text(": sw ");
-		hex(way->iface, 1);
-		text(" ");
-		hex(way->nrst, 1);
-		text(" clk ");
-		dec(way->clock);
-		text(" bb ");
-		hex(way->baseband[0], 2);
-		text(" ");
-		hex(way->baseband[1], 2);
-		text(" pins ");
-		hex(way->rfPins, 4);
-	}
-}
-
 void __attribute__((noreturn)) radioTestMain(void *arg)
 {
 	linkThreadStart(arg);
 
 	line(0);
-	text("DS radio test 4");
+	text("DS radio test 5");
 	line(1);
 	text("before: switch ");
 	hex(REG16(0x47014), 4);
@@ -219,27 +146,13 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	text("  power ");
 	hex(REG8(0x40180), 2);
 
-	const DsRadioHost host = {IO_COMMON_BASE, sleepUs, getMs, beforeStep, prepare};
-	const u32 res = dsRadioStart(&host, __data__.calibration, CHANNEL);
+	const u32 res = radioStart(beforeStep);
 	if(res != DS_RADIO_OK)
 	{
 		line(2);
 		text("FAILED: ");
 		text(g_steps[res]);
 		showRegisters(3);
-		showWays(8);
-		// Unknown registers for the local wireless of the DS. Could hang, so everything else is on the screen already.
-		line(14);
-		text("Reading MP registers");
-		show();
-		sleepMs(1000);
-		line(14);
-		text("MP ");
-		for(u32 i = 0; i < 6; i++)
-		{
-			hex(REG16(0x65000 + i * 2), 4);
-			text(" ");
-		}
 		while(1)
 		{
 			show();
@@ -249,10 +162,10 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 
 	line(2);
 	text("Radio works, looking for the other one");
-	u8 peer[6] = {0}, from[6];
+	u8 from[6];
 	bool hasPeer = false, waiting = false, answer = false;
 	u32 num = 0, good = 0, lost = 0, wrong = 0, sumUs = 0, minUs = ~0u, maxUs = 0;
-	u32 pingTime = 0, ms = 0, lastHello = 0, lastScreen = 0, lastPeer = 0, rest = 0, lastTicks = ticks(), hellos = 0, way = 0;
+	u32 pingTime = 0, ms = 0, lastHello = 0, lastScreen = 0, lastPeer = 0, rest = 0, lastTicks = ticks(), hellos = 0;
 	static Packet out, pong, in;
 	for(u32 i = 0; i < PING_SIZE / 4 - 2; i++) out.fill[i] = i * 0x01234567u;
 	while(1)
@@ -268,7 +181,6 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			if(size != sizeof(in)) { wrong++; continue; }
 			hasPeer  = true;
 			lastPeer = ms;
-			for(u32 i = 0; i < 6; i++) peer[i] = from[i];
 			if(in.type == HELLO) hellos++;
 			else if(in.type == PING)
 			{
@@ -301,19 +213,19 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			if(answer)
 			{
 				answer = false;
-				dsRadioSend(peer, &pong, sizeof(pong));
+				dsRadioSend(&pong, sizeof(pong));
 			}
 			else if(ms - lastHello >= HELLO_MS)
 			{
 				lastHello = ms;
 				out.type = HELLO;
-				dsRadioSend(NULL, &out, sizeof(out));
+				dsRadioSend(&out, sizeof(out));
 			}
 			else if(hasPeer && !waiting)
 			{
 				out.type = PING;
 				out.num  = ++num;
-				if(dsRadioSend(peer, &out, sizeof(out)))
+				if(dsRadioSend(&out, sizeof(out)))
 				{
 					waiting  = true;
 					pingTime = ticks();
@@ -326,10 +238,6 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			lastScreen = ms;
 			const DsRadioInfo *const info = dsRadioGetInfo();
 			showRegisters(3);
-			line(17);
-			text("Way ");
-			for(u32 i = 0; i < DS_RADIO_NUM_WAYS; i++) if(info->ways[i].tried) way = i;
-			dec(way);
 			line(10);
 			text("Packets of other networks: ");
 			dec(info->foreign);
@@ -343,6 +251,8 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			line(9);
 			text("Buffer problems: ");
 			dec(info->damaged);
+			text("  broken: ");
+			dec(info->broken);
 			text("  stuck: ");
 			dec(info->stuck);
 			line(11);

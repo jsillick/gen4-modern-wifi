@@ -50,8 +50,9 @@ add_custom_command(OUTPUT wifi.bin
 	DEPENDS wifi "${GBA}/check_wifi.cmake")
 
 # What runs in AgbBg. It contains both.
-set(FILES main.c game_link.c gen3_patch.c gen3_tunnel.c message.c libc.c start.s svc.s wifi.s)
+set(FILES main.c game_link.c gen3_patch.c gen3_tunnel.c message.c radio_link.c libc.c start.s svc.s wifi.s)
 list(TRANSFORM FILES PREPEND "${GBA}/source/")
+list(APPEND FILES "${GBA}/radio/ds_radio.c")
 add_executable(${NAME} ${FILES} gen3_client.h)
 add_binary(${NAME} "${ARM11};-mno-unaligned-access" "${GBA}/linker.ld")
 target_include_directories(${NAME} PRIVATE "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
@@ -62,11 +63,11 @@ target_link_options(${NAME} PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments
 target_link_libraries(${NAME} PRIVATE gcc)
 
 # A test for the radio of the DS that runs instead of everything else. Shows its results on the bottom screen.
-add_executable(ds-radio-test ${FILES} gen3_client.h "${GBA}/radio/ds_radio.c" "${GBA}/radio/test.c")
+add_executable(ds-radio-test ${FILES} gen3_client.h "${GBA}/radio/test.c")
 add_binary(ds-radio-test "${ARM11};-mno-unaligned-access" "${GBA}/linker.ld")
 target_include_directories(ds-radio-test PRIVATE "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(ds-radio-test PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-tree-loop-distribute-patterns -Wno-unused-function>)
-target_compile_definitions(ds-radio-test PRIVATE DS_RADIO_TEST __ARM11__)
+target_compile_definitions(ds-radio-test PRIVATE DS_RADIO_TEST)
 target_link_options(ds-radio-test PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments)
 target_link_libraries(ds-radio-test PRIVATE gcc)
 add_custom_command(TARGET ds-radio-test POST_BUILD

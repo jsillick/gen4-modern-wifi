@@ -42,6 +42,7 @@ void linkWait(s64 ns);
 // For GbaHost. The packets go to the same program on another console.
 u32 linkSendPacket(void *packet);
 void linkReceivePacket(const void *packet, u32 size);
+void linkSetResendMs(u32 ms); // How long to wait before a lost packet is sent again.
 
 // Changes the game if it's a known one. Must be called after it was loaded and before it starts.
 void linkPatchGame(void);
