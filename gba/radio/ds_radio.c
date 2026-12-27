@@ -138,14 +138,24 @@ static u16 g_oldIface, g_oldNrst;
 static u8 g_oldPower;
 static u32 g_sendTime;
 
+#ifdef DS_RADIO_TEST
+// Finds out if the game stops after one of these, see test.c.
+void radioTrace(char type, u32 reg, u32 val);
+#else
+#define radioTrace(type, reg, val)  ((void)0)
+#endif
+
 static u32 rd(const u32 reg)
 {
-	return RADIO_READ(reg);
+	const u32 val = RADIO_READ(reg);
+	radioTrace('r', reg, val);
+	return val;
 }
 
 static void wr(const u32 reg, const u32 val)
 {
 	RADIO_WRITE(reg, (u16)val);
+	radioTrace('w', reg, val);
 }
 
 static u32 cal16(const u32 offset)
@@ -385,10 +395,13 @@ static bool connectBaseband(void)
 	REG_WIFI_IFACE = 0;
 	REG_WIFI_POWER = 1;
 	g_host.sleepUs(5000);
+	radioTrace('p', 0, 0);
 	if(!g_host.prepare()) return false;
+	radioTrace('p', 0, 1);
 	g_host.sleepUs(4000);
 	REG_WIFI_IFACE = 1;
 	g_host.sleepUs(5000);
+	radioTrace('p', 0, 2);
 	return true;
 }
 

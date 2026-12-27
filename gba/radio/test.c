@@ -88,9 +88,100 @@ static const char *const g_steps[] =
 	"5 baseband chip", "6 RF chip", "7 settings", "8 receiver"
 };
 
+// The game must keep running. It counts in KEYCNT (see gen3_patch.c) and AgbBg in g_testFrames.
+extern vu32 g_testFrames;
+#define REG_LGY_PADCNT  (0x4110Au)
+#define STOP_MS         (3000u)
+#define BEAT_MS         (100u)
+
+static u32 g_beats = 0, g_lastBeat = 0, g_beatMs = 0, g_longestMs = 0;
+static bool g_tracing = false, g_stopped = false;
+static u32 g_ops = 0;
+static u8 g_seen[0x300 / 2 / 8];
+static u32 g_curStep = 0;
+
+static u32 clockMs(void)
+{
+	return (u32)(svcGetSystemTick() / TICKS_PER_MS);
+}
+
+// Returns how long the game has not counted.
+static u32 lookAtGame(void)
+{
+	const u32 cur = REG16(REG_LGY_PADCNT) & 0xFFu, now = clockMs();
+	if(cur != g_lastBeat)
+	{
+		if(g_beats != 0 && now - g_beatMs > g_longestMs) g_longestMs = now - g_beatMs;
+		g_lastBeat = cur;
+		g_beatMs   = now;
+		g_beats++;
+	}
+	return now - g_beatMs;
+}
+
+static void lineGame(const u32 num, const char *const str)
+{
+	line(num);
+	text(str);
+	text(" game ");
+	dec(g_beats);
+	text(" AgbBg ");
+	dec(g_testFrames);
+	text(" gap ");
+	dec(g_longestMs);
+}
+
+static void __attribute__((noreturn)) showStop(const char type, const u32 reg, const u32 val)
+{
+	g_stopped = true;
+	line(3);
+	text("GAME STOPPED in ");
+	text(g_steps[g_curStep]);
+	line(4);
+	const char str[2] = {type, '\0'};
+	text(str);
+	text(" ");
+	hex(reg, 4);
+	text(" = ");
+	hex(val, 4);
+	text("  operation ");
+	dec(g_ops);
+	lineGame(5, "then:");
+	// Nothing touches the radio anymore. Does the game continue?
+	while(1)
+	{
+		const u32 start = clockMs();
+		while(clockMs() - start < SCREEN_MS) lookAtGame();
+		lineGame(6, "now: ");
+		show();
+	}
+}
+
+// After each register write and each new register that is read: waits until the game has reached the next 2 frames.
+void radioTrace(const char type, const u32 reg, const u32 val)
+{
+	if(!g_tracing) return;
+	g_ops++;
+	if(type == 'r')
+	{
+		if(reg < 0x8000) { if(reg % 0x200 != 0) return; }
+		else
+		{
+			const u32 bit = (reg - 0x8000) / 2;
+			if(g_seen[bit / 8] & 1u<<(bit % 8)) return;
+			g_seen[bit / 8] |= 1u<<(bit % 8);
+		}
+	}
+	else if(type == 'w' && reg < 0x8000 && reg % 0x200 != 0) return;
+
+	const u32 beats = g_beats;
+	while(g_beats - beats < 2) if(lookAtGame() >= STOP_MS) showStop(type, reg, val);
+}
+
 // If the console hangs, the screen still shows where.
 static void beforeStep(const DsRadioStep step)
 {
+	g_curStep = step;
 	line(2);
 	text("Doing: ");
 	text(g_steps[step]);
@@ -137,7 +228,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	linkThreadStart(arg);
 
 	line(0);
-	text("DS radio test 5");
+	text("DS radio test 6");
 	line(1);
 	text("before: switch ");
 	hex(REG16(0x47014), 4);
@@ -146,7 +237,17 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	text("  power ");
 	hex(REG8(0x40180), 2);
 
+	// The first part of the intro doesn't count. Wait for it, up to a minute.
+	line(2);
+	text("Waiting for a Pokemon game");
+	show();
+	const u32 begin = clockMs();
+	while(g_beats < 300 && clockMs() - begin < 60000) lookAtGame();
+	g_tracing   = g_beats >= 300;
+	g_longestMs = 0;
 	const u32 res = radioStart(beforeStep);
+	g_tracing = false;
+	const u32 startOps = g_ops;
 	if(res != DS_RADIO_OK)
 	{
 		line(2);
@@ -173,6 +274,12 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 		const u32 now = ticks();
 		rest += now - lastTicks;
 		lastTicks = now;
+		if(lookAtGame() >= STOP_MS && g_beats >= 300)
+		{
+			g_curStep = 0;
+			g_ops = ms; // How long it ran.
+			showStop('t', startOps, good);
+		}
 		ms   += rest / TICKS_PER_MS;
 		rest %= TICKS_PER_MS;
 
@@ -280,6 +387,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 				text("  max ");
 				dec(maxUs);
 			}
+			lineGame(17, "");
 			line(16);
 			text("Seconds: ");
 			dec(ms / 1000);

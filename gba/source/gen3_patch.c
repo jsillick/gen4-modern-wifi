@@ -99,5 +99,21 @@ bool g3Patch(uint8_t *rom, uint32_t room)
     // same as the player number.
     writeJump(rom, game->getSioMultiSI, header->getMultiplayerId | 1);
     *at(rom, game->linkVSync) = 0x4770; // bx lr. It starts the transfers and checks for the interrupts.
+#ifdef DS_RADIO_TEST
+    // Counts in KEYCNT once per frame, so the ARM11 can see that the game runs.
+    static const uint16_t count[10] =
+    {
+        0x4903, // ldr r1, =0x4000132
+        0x8808, // ldrh r0, [r1]
+        0x3001, // add r0, #1
+        0x0600, // lsl r0, #24
+        0x0E00, // lsr r0, #24
+        0x8008, // strh r0, [r1]
+        0x4770, // bx lr
+        0x46C0, // nop
+        0x0132, 0x0400
+    };
+    for(uint32_t i = 0; i < 10; i++) at(rom, game->linkVSync)[i] = count[i];
+#endif
     return true;
 }
