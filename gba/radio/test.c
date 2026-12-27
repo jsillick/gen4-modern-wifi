@@ -46,6 +46,11 @@ static void sleepUs(const u32 us)
 	while(ticks() - start < wait);
 }
 
+static u32 getMs(void)
+{
+	return (u32)(svcGetSystemTick() / TICKS_PER_MS);
+}
+
 static void sleepMs(u32 ms)
 {
 	while(ms-- > 0) sleepUs(1000);
@@ -121,6 +126,15 @@ static void showRegisters(const u32 num)
 	hex(REG16(0x47028), 4);
 	text("  power ");
 	hex(REG8(0x40180), 2);
+	line(num + 3);
+	text("pins ");
+	hex(info->rfPins, 4);
+	text(" status ");
+	hex(info->rfStatus, 4);
+	text(" power ");
+	hex(info->powerState, 4);
+	text(" tx ");
+	hex(info->txBusy, 4);
 }
 
 void __attribute__((noreturn)) radioTestMain(void *arg)
@@ -128,7 +142,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	linkThreadStart(arg);
 
 	line(0);
-	text("DS radio test 1");
+	text("DS radio test 2");
 	line(1);
 	text("before: switch ");
 	hex(REG16(0x47014), 4);
@@ -137,7 +151,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	text("  power ");
 	hex(REG8(0x40180), 2);
 
-	const DsRadioHost host = {IO_COMMON_BASE, sleepUs, beforeStep};
+	const DsRadioHost host = {IO_COMMON_BASE, sleepUs, getMs, beforeStep};
 	const u32 res = dsRadioStart(&host, __data__.calibration, CHANNEL);
 	if(res != DS_RADIO_OK)
 	{
@@ -244,6 +258,8 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			line(9);
 			text("Buffer problems: ");
 			dec(info->damaged);
+			text("  stuck: ");
+			dec(info->stuck);
 			line(11);
 			text(hasPeer ? "OTHER CONSOLE FOUND" : "Other console: not found");
 			line(12);

@@ -31,5 +31,5 @@
 // Shows 2 lines of text on the bottom screen for a few seconds as soon as it is empty.
 // Must only be called by our own thread.
 void messageShow(const char *title, const char *text);
-// Many small lines, for tests. At most 40 letters each.
+// Many small lines, for tests. At most 40 letters each. They stay on the screen.
 void messageShowLines(const char *lines, u32 lineSize, u32 num);

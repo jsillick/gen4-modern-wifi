@@ -26,6 +26,7 @@ typedef struct
 {
 	uintptr_t ioBase;            // Where the registers at 0x10100000 are mapped.
 	void (*sleepUs)(u32 us);     // At least this time.
+	u32 (*getMs)(void);          // Any clock that counts up. May overflow.
 	void (*step)(DsRadioStep s); // Before each step, can be NULL.
 } DsRadioHost;
 
@@ -40,7 +41,10 @@ typedef struct
 	u32 damaged;     // Had to start over with an empty buffer.
 	u32 sent;        // With an answer of the other console's radio, or broadcasts.
 	u32 failed;      // Without one after some tries.
+	u32 stuck;       // The hardware never finished these.
 	u16 lastStatus;  // What the hardware said about the last one.
+	// Registers from the last call of dsRadioGetInfo(), or from before the radio was turned off.
+	u16 rfPins, rfStatus, powerState, txBusy;
 } DsRadioInfo;
 
 // calibration: DS_RADIO_CALIBRATION_SIZE bytes, copied. channel: 1-13.

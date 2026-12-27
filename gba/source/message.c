@@ -114,6 +114,7 @@ void messageShowLines(const char *lines, u32 lineSize, u32 num)
     clear();
     for(u32 i = 0; i < num; i++) drawText(lines + i * lineSize, 8 + i * 12, 1);
     show();
+    if(framesLeft != 0) framesLeft = ~0u;
 }
 
 // Called by AgbBg for each screen and frame.

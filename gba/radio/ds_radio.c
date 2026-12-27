@@ -79,6 +79,7 @@
 #define W_RF_PINS       (0x819Cu)
 #define W_X_1A0         (0x81A0u)
 #define W_X_1A2         (0x81A2u)
+#define W_RF_STATUS     (0x8214u)
 #define W_CONFIG_254    (0x8254u)
 
 #define RXCNT_LATCH     (1u)       // Moves the write cursor to W_RXBUF_WR_ADDR.
@@ -121,6 +122,8 @@
 #define FC_MASK         (0x03FCu)  // Type, subtype and direction.
 #define MAGIC           (0x4733u)  // "3G", in front of our data. The other half is the size.
 #define MAX_FRAME       (2346u)
+#define BUSY_US         (5u)       // The busy flags are not set immediately after starting something.
+#define SEND_MS         (100u)
 
 static const u8 g_bssid[6]     = {0x02, 'G', '3', 'L', 'N', 'K'};
 static const u8 g_broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -131,6 +134,7 @@ static u8 g_cal[DS_RADIO_CALIBRATION_SIZE];
 static bool g_on = false, g_sending = false;
 static u16 g_oldIface, g_oldNrst;
 static u8 g_oldPower;
+static u32 g_sendTime;
 
 static u32 rd(const u32 reg)
 {
@@ -167,6 +171,7 @@ static bool bbRead(const u32 reg, u32 *const val)
 {
 	if(!waitNotBusy(W_BB_BUSY)) return false;
 	wr(W_BB_CNT, reg | 0x6000u);
+	g_host.sleepUs(BUSY_US);
 	if(!waitNotBusy(W_BB_BUSY)) return false;
 	*val = rd(W_BB_READ) & 0xFFu;
 	return true;
@@ -177,6 +182,7 @@ static bool bbWrite(const u32 reg, const u32 val)
 	if(!waitNotBusy(W_BB_BUSY)) return false;
 	wr(W_BB_WRITE, val);
 	wr(W_BB_CNT, reg | 0x5000u);
+	g_host.sleepUs(BUSY_US);
 	return waitNotBusy(W_BB_BUSY);
 }
 
@@ -185,6 +191,7 @@ static bool rfWrite(const u32 val)
 	if(!waitNotBusy(W_RF_BUSY)) return false;
 	wr(W_RF_DATA1, val);
 	wr(W_RF_DATA2, val>>16);
+	g_host.sleepUs(BUSY_US);
 	return waitNotBusy(W_RF_BUSY);
 }
 
@@ -366,8 +373,22 @@ static bool startMac(void)
 	return false;
 }
 
+static bool hasRadio(void)
+{
+	return g_info.id != 0 && g_info.id != 0xFFFF;
+}
+
+static void readState(void)
+{
+	g_info.rfPins     = rd(W_RF_PINS);
+	g_info.rfStatus   = rd(W_RF_STATUS);
+	g_info.powerState = rd(W_POWERSTATE);
+	g_info.txBusy     = rd(W_TXBUSY);
+}
+
 static u32 fail(const DsRadioStep step)
 {
+	readState();
 	dsRadioStop();
 	return step;
 }
@@ -403,7 +424,7 @@ u32 dsRadioStart(const DsRadioHost *const host, const u8 *const calibration, con
 
 	nextStep(DS_RADIO_ID);
 	g_info.id = rd(W_ID);
-	if(g_info.id != 0x1440 && g_info.id != 0xC340) return fail(DS_RADIO_ID);
+	if(!hasRadio()) return fail(DS_RADIO_ID);
 
 	nextStep(DS_RADIO_RAM);
 	wr(W_MODE_RST, 0xFFFF);
@@ -441,7 +462,7 @@ void dsRadioStop(void)
 {
 	if(!g_on) return;
 	g_on = false;
-	if(g_info.id == 0x1440 || g_info.id == 0xC340)
+	if(hasRadio())
 	{
 		wr(W_RXCNT, 0);
 		resetMac();
@@ -460,7 +481,15 @@ bool dsRadioCanSend(void)
 {
 	if(!g_on) return false;
 	if(!g_sending) return true;
-	if(rd(W_TXBUSY) & TXBIT_LOC3) return false;
+	if(rd(W_TXBUSY) & TXBIT_LOC3)
+	{
+		if(g_host.getMs() - g_sendTime < SEND_MS) return false;
+		wr(W_TXREQ_RESET, 0xFFFF);
+		wr(W_TXBUF_RESET, 0xFFFF);
+		g_info.stuck++;
+		g_sending = false;
+		return true;
+	}
 
 	g_sending = false;
 	g_info.lastStatus = rd(RAM(TX_START + TX_STATUS));
@@ -491,7 +520,8 @@ bool dsRadioSend(const u8 to[6], const void *const data, const u32 size)
 	wr(W_TX_RETRYLIMIT, 0x0707);
 	wr(W_TXBUF_LOC3, TX_ENABLE | TX_START / 2);
 	wr(W_TXREQ_SET, 0xD);
-	g_sending = true;
+	g_sendTime = g_host.getMs();
+	g_sending  = true;
 	return true;
 }
 
@@ -556,5 +586,6 @@ u32 dsRadioReceive(u8 from[6], void *const data)
 
 const DsRadioInfo* dsRadioGetInfo(void)
 {
+	if(g_on) readState();
 	return &g_info;
 }
