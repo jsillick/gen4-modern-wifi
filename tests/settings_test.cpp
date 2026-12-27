@@ -131,8 +131,13 @@ int main(void)
 	setSlot(0, "Home", 1, 7);
 	flash[0x21] = 0; // The settings can't be there.
 	assert(get() == 0);
+	static uint32_t cal[GBW_CALIBRATION_SIZE / 4];
+	readWifiCalibration((uint8_t*)cal);
+	assert(memcmp(cal, flash, sizeof(cal)) == 0 && spi.cfg == 6 && !spi.hasCommand);
 	spi.dead = true; // Doesn't hang.
 	assert(get() == 0);
+	readWifiCalibration((uint8_t*)cal);
+	for(const uint32_t c : cal) assert(c == 0);
 
 	puts("Settings OK");
 	return 0;

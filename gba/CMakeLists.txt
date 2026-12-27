@@ -60,6 +60,19 @@ set_source_files_properties("${GBA}/source/wifi.s" PROPERTIES OBJECT_DEPENDS "${
 	COMPILE_DEFINITIONS "WIFI_BIN=\"${CMAKE_CURRENT_BINARY_DIR}/wifi.bin\"")
 target_link_options(${NAME} PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments)
 target_link_libraries(${NAME} PRIVATE gcc)
+
+# A test for the radio of the DS that runs instead of everything else. Shows its results on the bottom screen.
+add_executable(ds-radio-test ${FILES} gen3_client.h "${GBA}/radio/ds_radio.c" "${GBA}/radio/test.c")
+add_binary(ds-radio-test "${ARM11};-mno-unaligned-access" "${GBA}/linker.ld")
+target_include_directories(ds-radio-test PRIVATE "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_options(ds-radio-test PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-tree-loop-distribute-patterns -Wno-unused-function>)
+target_compile_definitions(ds-radio-test PRIVATE DS_RADIO_TEST)
+target_link_options(ds-radio-test PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments)
+target_link_libraries(ds-radio-test PRIVATE gcc)
+add_custom_command(TARGET ds-radio-test POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
+	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:ds-radio-test> "${OUT_DIR}/ds-radio-test.bin")
+
 add_custom_command(TARGET ${NAME} POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
 	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${NAME}> "${OUT_DIR}/${NAME}.bin")

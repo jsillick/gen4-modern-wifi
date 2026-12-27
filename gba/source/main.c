@@ -61,6 +61,8 @@ extern const vu32 g_remoteInput; // Filled in by Luma. See start.s
 extern const GbwData __data__;   // Same.
 extern const u8 g_wifiCode[];    // See wifi.s
 
+void radioTestMain(void *arg); // See gba/radio/test.c
+
 static u32 getTicks(void)
 {
     linkPoll(); // The Wi-Fi code calls this all the time while it waits.
@@ -154,6 +156,11 @@ static void threadMain(void *arg)
 // Returns the pressed buttons for the GBA.
 u32 agbInputGetPressed(void)
 {
+#ifdef DS_RADIO_TEST
+    linkFrame(radioTestMain, threadStack + sizeof(threadStack));
+    return 0;
+#endif
+
     // Other games don't need Wi-Fi without remote input.
     if(g_remoteInput != 0 || linkIsPatched()) linkFrame(threadMain, threadStack + sizeof(threadStack));
 

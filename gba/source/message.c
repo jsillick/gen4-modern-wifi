@@ -88,17 +88,32 @@ static void drawText(const char *text, u32 y, u32 scale)
     }
 }
 
-void messageShow(const char *title, const char *text)
+static void clear(void)
 {
     framesLeft = 0;
-
     u32 *fb = (u32*)FRAMEBUFFER;
     for(u32 i = 0; i < FB_SIZE / 4; i++) fb[i] = 0;
-    drawText(title, 96, 2);
-    drawText(text, 128, 2);
+}
 
+static void show(void)
+{
     // Without this the screen would show old data.
     if(svcStoreProcessDataCache(CUR_PROCESS_HANDLE, FRAMEBUFFER, FB_SIZE) == 0) framesLeft = MESSAGE_FRAMES;
+}
+
+void messageShow(const char *title, const char *text)
+{
+    clear();
+    drawText(title, 96, 2);
+    drawText(text, 128, 2);
+    show();
+}
+
+void messageShowLines(const char *lines, u32 lineSize, u32 num)
+{
+    clear();
+    for(u32 i = 0; i < num; i++) drawText(lines + i * lineSize, 8 + i * 12, 1);
+    show();
 }
 
 // Called by AgbBg for each screen and frame.

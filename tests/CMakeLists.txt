@@ -172,7 +172,7 @@ if(LUMA_DIR)
 	extract(settings.inc "${ARM9}/wifi_settings.c" --defines "(?!REG_)[A-Z_0-9]+ " --replace REG_CFG11_SPI regCfg
 		--replace REG_NSPI_CNT regCnt --replace REG_NSPI_CS regCs --replace REG_NSPI_BLKLEN regBlklen --replace REG_NSPI_FIFO regFifo
 		--replace REG_NSPI_STAT regStat "static bool waitTransfer" "static bool waitFifo" "static bool readFlash" "static u16 crc16"
-		"static u16 get16" "u32 readWifiNetworks")
+		"static u16 get16" "u32 readWifiNetworks" "void readWifiCalibration")
 	add_test_program(settings_test settings_test.cpp "${INC}/settings.inc")
 	extract(agb_wifi.inc "${ARM9}/agb_wifi.c" --all --replace "(*(vu32 *)0x10011000)" "((u32)rand())")
 	add_test_program(agb_patch_test agb_patch_test.c "${INC}/agb_wifi.inc")

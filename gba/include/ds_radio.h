@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The radio of the DS inside of the 3DS, for packets between 2 consoles without a router. Doesn't use interrupts.
+// The registers and the start sequence are the ones from GBATEK and DSWiFi (MIT, Stephen Stair and Antonio Niño Díaz).
+#pragma once
+
+#include "types.h"
+
+#define DS_RADIO_MAX_DATA         (512u)
+#define DS_RADIO_CALIBRATION_SIZE (0x200u) // The start of the flash chip on the Wi-Fi board.
+
+// What dsRadioStart() does. Also returned on errors: the step that failed.
+typedef enum
+{
+	DS_RADIO_OK          = 0,
+	DS_RADIO_CALIBRATION = 1, // The data from the flash chip is damaged.
+	DS_RADIO_SWITCH      = 2, // Switches the antenna from the Atheros chip to the radio of the DS.
+	DS_RADIO_ID          = 3, // Reads the ID of the radio.
+	DS_RADIO_RAM         = 4,
+	DS_RADIO_BASEBAND    = 5, // The chip behind the registers. Its first and last register.
+	DS_RADIO_RF          = 6, // The one behind that, for the channel.
+	DS_RADIO_SETTINGS    = 7,
+	DS_RADIO_RECEIVER    = 8  // It has to say that it's ready.
+} DsRadioStep;
+
+typedef struct
+{
+	uintptr_t ioBase;            // Where the registers at 0x10100000 are mapped.
+	void (*sleepUs)(u32 us);     // At least this time.
+	void (*step)(DsRadioStep s); // Before each step, can be NULL.
+} DsRadioHost;
+
+typedef struct
+{
+	u16 id;          // 0x1440: DS, 0xC340: DS Lite and later.
+	u16 baseband;    // Register 0.
+	u8 rfType;       // 2 or 3.
+	u8 mac[6];
+	u32 received;    // Packets of the other console.
+	u32 foreign;     // All others, for example of routers.
+	u32 damaged;     // Had to start over with an empty buffer.
+	u32 sent;        // With an answer of the other console's radio, or broadcasts.
+	u32 failed;      // Without one after some tries.
+	u16 lastStatus;  // What the hardware said about the last one.
+} DsRadioInfo;
+
+// calibration: DS_RADIO_CALIBRATION_SIZE bytes, copied. channel: 1-13.
+u32 dsRadioStart(const DsRadioHost *host, const u8 *calibration, u32 channel);
+void dsRadioStop(void);          // Gives the antenna back.
+
+bool dsRadioCanSend(void);       // The last packet is done.
+// to: NULL for everyone. The data doesn't have to be aligned.
+bool dsRadioSend(const u8 to[6], const void *data, u32 size);
+// Returns the size of a packet from the other console or 0. data: DS_RADIO_MAX_DATA bytes.
+u32 dsRadioReceive(u8 from[6], void *data);
+const DsRadioInfo* dsRadioGetInfo(void);

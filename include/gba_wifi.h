@@ -13,8 +13,9 @@
 #include "ds_wifi.h"
 
 // Also the version of this interface. A loader ignores a file with another one, so both don't have to be updated at once.
-#define GBW_MAGIC              (0x31574247u) // "GBW1"
+#define GBW_MAGIC              (0x32574247u) // "GBW2"
 #define GBW_MAX_FIRMWARE_SIZE  (0x8000u)
+#define GBW_CALIBRATION_SIZE   (0x200u)
 
 // At the start of the file. All hooks are Thumb functions with bit 0 set.
 typedef struct
@@ -44,6 +45,7 @@ typedef struct
 {
 	uint32_t random[16];      // From the hardware generator.
 	DswNetwork networks[DSW_MAX_NETWORKS]; // The unused ones at the end are empty.
+	uint8_t calibration[GBW_CALIBRATION_SIZE]; // The start of the flash chip on the Wi-Fi board, for the radio of the DS.
 	uint32_t firmwareSize;    // At most GBW_MAX_FIRMWARE_SIZE. 0: Not found, a message tells the player.
 	uint8_t firmware[];       // For the Wi-Fi chip, from the 3DS system: "A6FW", 4 times address and size, then the parts.
 } GbwData;
