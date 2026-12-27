@@ -49,17 +49,34 @@
 #define SLICE_TICKS      (2 * TICKS_PER_MS)
 #define YIELD_NS         (200000ll)
 
+// The first part is for the game to really stop, the last one in case our thread has to wait between looking at the clock
+// and using the radio.
+#define WINDOW_BEGIN     (30 * TICKS_PER_MS / 1000)
+#define WINDOW_END       ((G3_WINDOW_US - 150) * TICKS_PER_MS / 1000)
+
 static_assert(sizeof(G3Packet) <= GBA_MAX_PEER_PACKET, "Error: G3Packet is too big!");
 
 // AgbBg only uses core 0, so we never have to sleep on core 1. The other one is only for the case that this fails.
 static alignas(8) u8 g_stack2[0x1000];
 extern const GbwData __data__;
+extern const vu32 g_remoteInput; // Both filled in by Luma.
 static vu32 g_frame = 0;
 static vu32 g_alive = 0;
 static vu32 g_giveUp = 0;
 static bool g_core1;
 static bool g_patched = false;
 static G3Tunnel g_tunnel;
+static bool g_window = false;
+static u32 g_windowSeen, g_windowNotSeen; // When it was seen first and the last time that it was not open.
+
+#ifdef DS_RADIO_TEST
+void testWaiting(void); // See gba/radio/test.c
+
+u32 linkLastWindow(void)
+{
+    return g_windowSeen;
+}
+#endif
 
 static u32 getMs(void)
 {
@@ -73,8 +90,14 @@ static bool step(void)
     static u16 sel, val, ourVal; // The first 2 are the values of AgbBg.
 
     // The other side can write while we read. Only use values that are stable.
-    const u32 keycnt = REG_LGY_PADCNT;
+    const u32 now = (u32)svcGetSystemTick(), keycnt = REG_LGY_PADCNT;
     if(REG_LGY_PADCNT != keycnt) return active;
+
+    const bool window = (keycnt & G3_MASK) == G3_WINDOW;
+    if(!window) g_windowNotSeen = now;
+    else if(!g_window) g_windowSeen = now;
+    g_window = window;
+    if(window) return false; // An exchange continues later.
 
     u32 pressed;
     if(!g3Step(&g_tunnel, keycnt, &pressed))
@@ -112,6 +135,25 @@ void linkPoll(void)
     {
         for(u32 i = 0; i < 64; i++) if(!step()) return;
     } while((u32)svcGetSystemTick() - start < SLICE_TICKS);
+}
+
+// We could have seen it late, so only the time when it was not open yet counts for the end.
+static bool isWindowOpen(void)
+{
+    const u32 now = (u32)svcGetSystemTick();
+    return g_window && now - g_windowSeen >= WINDOW_BEGIN && now - g_windowNotSeen < WINDOW_END;
+}
+
+void linkWaitWindow(void)
+{
+    while(!isWindowOpen())
+    {
+#ifdef DS_RADIO_TEST
+        testWaiting();
+#endif
+        if(!g_core1) svcSleepThread(YIELD_NS / 4);
+        for(u32 i = 0; i < 16; i++) linkPoll();
+    }
 }
 
 void linkWait(s64 ns)
@@ -175,7 +217,7 @@ void linkPatchGame(void)
     for(u32 i = 0; i < 16; i++) hash[i % 2] = (hash[i % 2] ^ __data__.random[i]) * 0x9E3779B1u;
     g3Init(&g_tunnel, hash[0], hash[1]);
 
-    g_patched = g3Patch(GBA_ROM, GBA_ROM_SIZE);
+    g_patched = g3Patch(GBA_ROM, GBA_ROM_SIZE, g_remoteInput == 0);
 }
 
 bool linkIsPatched(void)

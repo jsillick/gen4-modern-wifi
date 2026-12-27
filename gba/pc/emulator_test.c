@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs two patched games in mGBA. The code for the ARM11 connects them, with a simulated network in between.
 // Usage: emulator_test <game 1> <game 2> [loss in %] [delay in ms] [screenshot prefix]
+//        emulator_test <game>    Checks when and how long it stops for the radio of the DS in the first 40 seconds.
 //
 // With real games it starts the link test screen that is still in all of them. That uses the same code as a trade: Both
 // games exchange the data of the players and then a big block from each side. With fake_game.gba it compares all received commands.
@@ -93,7 +94,7 @@ static bool load(Console *const c, const char *const path)
 	if(memcmp(c->title, "FAKE GAME", 9) == 0) c->sym = NULL;
 	else if(c->sym == NULL) return false;
 	else c->testScreen = c->sym->testScreen[revision != 0];
-	if(!g3Patch(c->rom, ROM_SIZE)) { printf("%s: Can't patch it.\n", path); return false; }
+	if(!g3Patch(c->rom, ROM_SIZE, true)) { printf("%s: Can't patch it.\n", path); return false; }
 
 	struct VFile *const vf = VFileFromMemory(c->rom, ROM_SIZE);
 	c->core = mCoreFindVF(vf);
@@ -185,15 +186,56 @@ static bool checkFake(void)
 	return good && seen[0] == 600 && seen[1] == 600;
 }
 
+static int checkWindows(const char *const path)
+{
+	Console *const c = &g_con[0];
+	if(!load(c, path)) { printf("%s: Can't load it.\n", path); return 2; }
+	g3Init(&c->tunnel, 1, 5);
+	const struct mTiming *const timing = &c->gba->timing;
+	const uint16_t *const io = c->gba->memory.io;
+	bool open = false;
+	uint32_t num = 0, minLen = ~0u, maxLen = 0, firstLine = 228, lastLine = 0, endLine = 0;
+	uint64_t start = 0, gap = 0;
+	while(mTimingGlobalTime(timing) < 40ull * GBA_ARM7TDMI_FREQUENCY)
+	{
+		c->core->step(c->core);
+		const uint64_t now = mTimingGlobalTime(timing);
+		const uint32_t line = io[GBA_REG_VCOUNT>>1];
+		const bool cur = (io[GBA_REG_KEYCNT>>1] & G3_MASK) == G3_WINDOW;
+		if(cur && !open)
+		{
+			if(num != 0 && now - start > gap) gap = now - start;
+			start = now;
+			if(line < firstLine) firstLine = line;
+			if(line > lastLine) lastLine = line;
+		}
+		else if(!cur && open)
+		{
+			const uint32_t len = now - start;
+			num++;
+			if(len < minLen) minLen = len;
+			if(len > maxLen) maxLen = len;
+			if(line > endLine) endLine = line;
+		}
+		open = cur;
+	}
+	const double us = GBA_ARM7TDMI_FREQUENCY / 1000000.;
+	const bool good = num > 30 * 60 && firstLine >= 160 && endLine < 200;
+	printf("%s: %u windows, %.0f-%.0f us, begin in lines %u-%u, end until %u, longest time without %.0f ms: %s\n", c->title, num,
+	       minLen / us, maxLen / us, firstLine, lastLine, endLine, gap / us / 1000, good ? "OK" : "FAILED");
+	return !good;
+}
+
 int main(int argc, char **argv)
 {
+	static struct mLogger logger = {.log = noLog};
+	mLogSetDefaultLogger(&logger);
+	if(argc == 2) return checkWindows(argv[1]);
 	if(argc < 3) return 2;
 	g_loss  = argc > 3 ? atoi(argv[3]) : 0;
 	g_delay = argc > 4 ? atoi(argv[4]) : 2;
 	const char *const shots = argc > 5 ? argv[5] : NULL;
 
-	static struct mLogger logger = {.log = noLog};
-	mLogSetDefaultLogger(&logger);
 	for(int i = 0; i < 2; i++)
 	{
 		if(!load(&g_con[i], argv[1 + i])) { printf("%s: Can't load it.\n", argv[1 + i]); return 2; }

@@ -6,4 +6,5 @@ g_header:
 	.word __size__
 	.word linkMain1
 	.word getMultiplayerId
+	.word radioWindow
 	.space 20

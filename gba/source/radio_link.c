@@ -71,7 +71,7 @@ static bool prepare(void)
 
 u32 radioStart(void (*step)(DsRadioStep step))
 {
-    const DsRadioHost host = {IO_COMMON_BASE, sleepUs, getMs, step, prepare};
+    const DsRadioHost host = {IO_COMMON_BASE, sleepUs, getMs, step, prepare, linkWaitWindow};
     return dsRadioStart(&host, __data__.calibration, CHANNEL);
 }
 

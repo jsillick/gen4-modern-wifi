@@ -40,8 +40,10 @@ typedef struct
 	uint32_t size;
 	uint32_t linkMain1;      // Addresses of the functions.
 	uint32_t getMultiplayerId;
+	uint32_t radioWindow;
 	G3Vars vars;             // Filled in by g3Patch().
 } G3ClientHeader;
 
-// Returns whether it was one of the known games. Room is how much can be written behind rom.
-bool g3Patch(uint8_t *rom, uint32_t room);
+// Returns whether it was one of the known games. Room is how much can be written behind rom. With windows the game stops
+// once per frame for the radio of the DS, see gen3_proto.h.
+bool g3Patch(uint8_t *rom, uint32_t room, bool windows);

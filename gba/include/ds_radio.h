@@ -31,6 +31,8 @@ typedef struct
 	// Starts the firmware of the Atheros chip. The radio of the DS is a part of it and gets no clock otherwise. The chip
 	// must not be reset after that. Returns whether it worked.
 	bool (*prepare)(void);
+	// Waits until the radio can be used, before each access. Can be NULL.
+	void (*waitAccess)(void);
 } DsRadioHost;
 
 typedef struct

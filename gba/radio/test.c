@@ -12,7 +12,7 @@
 #define LINE_SIZE      (41u)
 #define NUM_LINES      (18u)
 #define HELLO_MS       (100u)
-#define ANSWER_MS      (20u)
+#define ANSWER_MS      (100u)
 #define SCREEN_MS      (1000u)
 #define PEER_MS        (3000u)
 #define PING_SIZE      (128u)
@@ -88,27 +88,28 @@ static const char *const g_steps[] =
 	"5 baseband chip", "6 RF chip", "7 settings", "8 receiver"
 };
 
-// The game must keep running. It counts in KEYCNT (see gen3_patch.c) and AgbBg in g_testFrames.
+// The game must keep running. It opens a window for the radio each frame. AgbBg counts in g_testFrames.
 extern vu32 g_testFrames;
-#define REG_LGY_PADCNT  (0x4110Au)
 #define STOP_MS         (3000u)
-#define BEAT_MS         (100u)
+#define NUM_READS       (20000u)
+
+u32 radioTestRead(u32 reg); // See ds_radio.c
 
 static u32 g_beats = 0, g_lastBeat = 0, g_beatMs = 0, g_longestMs = 0;
-static bool g_tracing = false, g_stopped = false;
-static u32 g_ops = 0;
-static u8 g_seen[0x300 / 2 / 8];
-static u32 g_curStep = 0;
+static bool g_tracing = false;
+static u32 g_ops = 0, g_curStep = 0, g_lastReg = 0, g_lastVal = 0;
+static char g_lastType = '-';
 
 static u32 clockMs(void)
 {
 	return (u32)(svcGetSystemTick() / TICKS_PER_MS);
 }
 
-// Returns how long the game has not counted.
+// Returns how long the game has not opened a window.
 static u32 lookAtGame(void)
 {
-	const u32 cur = REG16(REG_LGY_PADCNT) & 0xFFu, now = clockMs();
+	linkPoll();
+	const u32 cur = linkLastWindow(), now = clockMs();
 	if(cur != g_lastBeat)
 	{
 		if(g_beats != 0 && now - g_beatMs > g_longestMs) g_longestMs = now - g_beatMs;
@@ -131,19 +132,18 @@ static void lineGame(const u32 num, const char *const str)
 	dec(g_longestMs);
 }
 
-static void __attribute__((noreturn)) showStop(const char type, const u32 reg, const u32 val)
+static void __attribute__((noreturn)) showStop(void)
 {
-	g_stopped = true;
 	line(3);
 	text("GAME STOPPED in ");
 	text(g_steps[g_curStep]);
 	line(4);
-	const char str[2] = {type, '\0'};
+	const char str[2] = {g_lastType, '\0'};
 	text(str);
 	text(" ");
-	hex(reg, 4);
+	hex(g_lastReg, 4);
 	text(" = ");
-	hex(val, 4);
+	hex(g_lastVal, 4);
 	text("  operation ");
 	dec(g_ops);
 	lineGame(5, "then:");
@@ -157,25 +157,44 @@ static void __attribute__((noreturn)) showStop(const char type, const u32 reg, c
 	}
 }
 
-// After each register write and each new register that is read: waits until the game has reached the next 2 frames.
 void radioTrace(const char type, const u32 reg, const u32 val)
 {
-	if(!g_tracing) return;
 	g_ops++;
-	if(type == 'r')
-	{
-		if(reg < 0x8000) { if(reg % 0x200 != 0) return; }
-		else
-		{
-			const u32 bit = (reg - 0x8000) / 2;
-			if(g_seen[bit / 8] & 1u<<(bit % 8)) return;
-			g_seen[bit / 8] |= 1u<<(bit % 8);
-		}
-	}
-	else if(type == 'w' && reg < 0x8000 && reg % 0x200 != 0) return;
+	g_lastType = type;
+	g_lastReg  = reg;
+	g_lastVal  = val;
+}
 
-	const u32 beats = g_beats;
-	while(g_beats - beats < 2) if(lookAtGame() >= STOP_MS) showStop(type, reg, val);
+// Called while the driver waits for the next window.
+void testWaiting(void)
+{
+	if(lookAtGame() >= STOP_MS && g_tracing) showStop();
+}
+
+// Slowly at first: 1 per window, then 16 and then as many as possible. The ID always has the same value.
+static void testReads(void)
+{
+	u32 id = 0, wrong = 0, windows = 0;
+	for(u32 i = 0; i < NUM_READS; i++)
+	{
+		if(i < 100 || (i < 1700 && i % 16 == 0))
+		{
+			const u32 beats = g_beats;
+			while(g_beats == beats) testWaiting();
+		}
+		if(i == 1) g_longestMs = 0; // Nobody has looked while the chip started.
+		if(i == 1700) windows = g_beats;
+		const u32 val = radioTestRead(0x8000);
+		if(i == 0) id = val;
+		else if(val != id) wrong++;
+	}
+	windows = g_beats - windows;
+	line(7);
+	text("Reads OK, wrong: ");
+	dec(wrong);
+	text("  per window: ");
+	dec((NUM_READS - 1700) / (windows != 0 ? windows : 1));
+	show();
 }
 
 // If the console hangs, the screen still shows where.
@@ -187,6 +206,7 @@ static void beforeStep(const DsRadioStep step)
 	text(g_steps[step]);
 	show();
 	sleepMs(200);
+	if(step == DS_RADIO_RAM) testReads();
 }
 
 static void showRegisters(const u32 num)
@@ -228,7 +248,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	linkThreadStart(arg);
 
 	line(0);
-	text("DS radio test 6");
+	text("DS radio test 7");
 	line(1);
 	text("before: switch ");
 	hex(REG16(0x47014), 4);
@@ -246,8 +266,6 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	g_tracing   = g_beats >= 300;
 	g_longestMs = 0;
 	const u32 res = radioStart(beforeStep);
-	g_tracing = false;
-	const u32 startOps = g_ops;
 	if(res != DS_RADIO_OK)
 	{
 		line(2);
@@ -261,6 +279,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 		}
 	}
 
+	g_curStep = DS_RADIO_OK;
 	line(2);
 	text("Radio works, looking for the other one");
 	u8 from[6];
@@ -274,12 +293,6 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 		const u32 now = ticks();
 		rest += now - lastTicks;
 		lastTicks = now;
-		if(lookAtGame() >= STOP_MS && g_beats >= 300)
-		{
-			g_curStep = 0;
-			g_ops = ms; // How long it ran.
-			showStop('t', startOps, good);
-		}
 		ms   += rest / TICKS_PER_MS;
 		rest %= TICKS_PER_MS;
 
