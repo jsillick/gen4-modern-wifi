@@ -12,6 +12,15 @@ the loaders start games as before.
 | -------------------------- | ------- | ------- |
 | `sd:/_nds/gen4-modern-wifi-3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
 | `sd:/_nds/gen4-modern-wifi-dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
+| `sd:/_nds/gen4-modern-wifi-gba.bin` | 3DS    | Luma3DS, for GBA games that are installed on the HOME Menu. See below. |
+
+## GBA games
+
+On the 3DS this also connects the link cable of Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen (English) over
+the local network, for trades and battles between two consoles. Both need `gen4-modern-wifi-gba.bin`, Modern Wi-Fi and the
+same network. Start a game on each, wait for "Wi-Fi link ready" on the bottom screen and use the Cable Club as with a
+real cable. Any two of the five games work together as far as the games allow it. The Wireless Adapter isn't supported.
+With remote input on, other devices can press buttons in all GBA games. The code is in `gba/`.
 
 ## Online services
 
@@ -29,7 +38,8 @@ cmake -B build && cmake --build build && ctest --test-dir build --output-on-fail
 ```
 
 Copy `build/bin/gen4-modern-wifi-3ds.bin` and `build/bin/gen4-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed
-address, which is why there is one file per console (see `CMakeLists.txt`).
+address, which is why there is one file per console (see `CMakeLists.txt`). For GBA games on the 3DS copy
+`build/bin/gen4-modern-wifi-gba.bin`, too.
 
 Then turn on Modern Wi-Fi in Rosalina's menu (3DS) or in TWiLight Menu++'s settings (3DS and DSi). Both keep the
 options in `sd:/_nds/wifi_options.ini`, and without that file it stays off.
@@ -42,9 +52,9 @@ core when the option is on (`include/ds_wifi_module.h`).
 
 `include/` has what the loaders need: `ds_wifi.h` (the binary's header and the shared state), `ds_wifi_twl.h` (how
 Luma3DS adds it to the 3DS's DS launcher), `ds_wifi_wl.h` (nds-bootstrap's patch of the game's wireless) and
-`ds_wifi_options.h` (the options file, which the menus write and the loaders read) and `ds_wifi_module.h` (the option
-files). Loaders keep a copy of these
-headers. `DSL_MAGIC` doubles as the interface version: a loader ignores a binary with another one, so mismatched
+`ds_wifi_options.h` (the options file, which the menus write and the loaders read), `ds_wifi_module.h` (the option
+files) and `gba_wifi.h` (how Luma3DS adds the program for GBA games to the 3DS's GBA mode). Loaders keep a copy of these
+headers. `DSL_MAGIC` (GBA: `GBW_MAGIC`) doubles as the interface version: a loader ignores a binary with another one, so mismatched
 versions mean no modern Wi-Fi, not a crash.
 
 ## Tests

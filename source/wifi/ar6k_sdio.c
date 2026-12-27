@@ -72,6 +72,50 @@
 
 static TmioPort g_port = {0};
 
+#ifdef __ARM11__
+#define REG_WIFI_POWER   (*(vu8*)(g_ioBase + 0x40180u))
+#define REG_WIFI_IFACE   (*(vu16*)(g_ioBase + 0x47014u)) // 0: Atheros chip, 1: DS WiFi.
+#define REG_WIFI_NRST    (*(vu16*)(g_ioBase + 0x47028u)) // 0: The Atheros chip is held in reset.
+#define INIT_CLOCK       (400000u)
+
+// State before the first AR6K_powerOn().
+static bool g_poweredOn = false;
+static u8 g_oldPower = 0;
+static u16 g_oldIface = 0;
+
+u32 AR6K_powerOn(void)
+{
+	if(!g_poweredOn)
+	{
+		g_oldPower  = REG_WIFI_POWER;
+		g_oldIface  = REG_WIFI_IFACE & 1u;
+		g_poweredOn = true;
+	}
+	REG_WIFI_POWER = 1;
+	REG_WIFI_IFACE &= ~1u;
+
+	// Always go through a reset to get a known state. This erases the firmware, so AR6K_restartFirmware() uploads it.
+	REG_WIFI_NRST &= ~1u;
+	TIMER_sleepMs(10);
+	REG_WIFI_NRST |= 1u;
+	TIMER_sleepMs(10); // Needs at least ~2 ms.
+
+	TMIO_init();
+
+	return 0;
+}
+
+void AR6K_powerOff(void)
+{
+	if(!g_poweredOn) return;
+	g_poweredOn = false;
+	TMIO_deinit();
+
+	REG_WIFI_NRST &= ~1u;
+	REG_WIFI_IFACE = (REG_WIFI_IFACE & ~1u) | g_oldIface;
+	REG_WIFI_POWER = g_oldPower;
+}
+#else
 #define REG_GPIO_WIFI  (*(vu16*)0x04004C04)
 #define GPIO_WIFI_DS   (1u<<8) // Selects DS WiFi.
 
@@ -94,6 +138,7 @@ void AR6K_powerOff(void)
 {
 	if(TMIO_present()) TMIO_deinit();
 }
+#endif
 
 static u32 selectCard(TmioPort *const port)
 {
@@ -114,6 +159,9 @@ static u32 selectCard(TmioPort *const port)
 		TIMER_sleepMs(5);
 	}
 	if((ocr & OCR_3_2_3_3V) == 0) return AR6K_ERR_VOLTAGE;
+#ifdef __ARM11__
+	TMIO_setClock(port, INIT_CLOCK);
+#endif
 
 	res = TMIO_sendCommand(port, CMD3_SEND_RELATIVE_ADDR, 0);
 	if(res != 0) return res;
@@ -121,6 +169,21 @@ static u32 selectCard(TmioPort *const port)
 	return TMIO_sendCommand(port, CMD7_SELECT_CARD, port->resp[0] & 0xFFFF0000u);
 }
 
+#ifdef __ARM11__
+u32 AR6K_sdioInit(void)
+{
+	TmioPort *const port = &g_port;
+	TMIO_initPort(port, 0);
+	TMIO_setBuffer(port, NULL, 0);
+	TMIO_powerupSequence(port);
+
+	const u32 res = selectCard(port);
+	if(res != 0) return res;
+	TMIO_setClock(port, DEFAULT_CLOCK);
+
+	return 0;
+}
+#else
 u32 AR6K_sdioInit(void)
 {
 	TmioPort *const port = &g_port;
@@ -157,6 +220,7 @@ u32 AR6K_sdioInit(void)
 	res = AR6K_write8(0, CCCR_INT_ENABLE, 0);
 	return (res != 0 ? res : AR6K_write8(0, CCCR_POWER_CONTROL, 2));
 }
+#endif
 
 static u32 setBlockSize(const u32 reg)
 {

@@ -15,6 +15,11 @@
 #include "wifi/game_net.h"
 
 DswShared g_shared;
+#ifdef __ARM11__
+uintptr_t g_ioBase; const u8 *g_firmware; u32 g_firmwareSize;
+static u32 udpGot, udpSize; static u16 udpPort; static u8 udpData[64];
+void udpReceived(const u16 port, const u8 *const data, const u32 size) { udpGot++; udpPort = port; udpSize = size; memcpy(udpData, data, size < 64 ? size : 64); }
+#endif
 u32 wifiVariant(void) { return 0; }
 static unsigned g_polls;
 static bool simBlocking = false;
@@ -142,6 +147,7 @@ static void ethFrom(const u8 src[6], const u8 dst[6], u16 type, const void *d, u
 	u8 b[1900] = {20, 0}; memcpy(b + 2, dst, 6); memcpy(b + 8, src, 6); b[14] = (s + 8)>>8; b[15] = s + 8;
 	b[16] = b[17] = 0xAA; b[18] = 3; b[22] = type>>8; b[23] = type; memcpy(b + 24, d, s); frame(2, b, s + 24);
 }
+static const u8 *peerMac = AP; // Of the sender in udp().
 static void eapolIv(u16 info, u8 counter, const u8 *nonce, const u8 *iv, const u8 *kd, u32 kdSize)
 {
 	u8 p[512] = {2, 3, (95 + kdSize)>>8, 95 + kdSize, wpa1 ? 254 : 2, info>>8, info, 0, 16}; p[16] = counter;
@@ -181,7 +187,7 @@ static void udp(const u8 src[4], const u8 dst[4], const u8 dstMac[6], u16 sp, u1
 	u8 *const u = p + 20; u[0] = sp>>8; u[1] = sp; u[2] = dp>>8; u[3] = dp; u[4] = (8 + s)>>8; u[5] = 8 + s; memcpy(u + 8, d, s);
 	u32 ps = 17 + 8 + s; for(int i = 0; i < 8; i += 2) ps += p[12 + i]<<8 | p[13 + i];
 	const u16 k = ipSum(u, 8 + s, ps) ^ badSum; u[6] = k>>8; u[7] = k;
-	ethFrom(AP, dstMac, 0x800, p, 28 + s);
+	ethFrom(peerMac, dstMac, 0x800, p, 28 + s);
 }
 static void dhcp(const u8 *req, u8 type)
 {
@@ -192,6 +198,11 @@ static void dhcp(const u8 *req, u8 type)
 }
 static u32 disconnects, boots, discovers[2], gameFrames, gameBytes;
 static bool arpAnswers; static u32 questions;
+#ifdef __ARM11__
+// The same program on another console, see netSendPeer().
+static const u8 PEER_MAC[6] = {2, 0, 0, 0, 0, 77}, PEER_IP[4] = {192, 168, 1, 78};
+static u32 peerBroadcasts = 0, peerDirect = 0;
+#endif
 static void fromHost(const u8 *f)
 {
 	const u8 ep = f[0], *const d = f + 6; const u32 s = f[2] | f[3]<<8; u16 id; memcpy(&id, d, 2);
@@ -300,6 +311,15 @@ static void fromHost(const u8 *f)
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
 	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
+#ifdef __ARM11__
+	else if(type == 0x800 && p[9] == 17 && p[22] == NET_PEER_PORT>>8 && p[23] == (NET_PEER_PORT & 0xFF))
+	{
+		static const u8 all[4] = {255, 255, 255, 255};
+		if(p[20] != p[22] || p[21] != p[23] || memcmp(p + 12, OURS, 4) != 0 || memcmp(p + 28, "hello", 5) != 0 || p[25] != 13 || ipSum(p, 20, 0) != 0) FAIL("peer packet");
+		if(memcmp(p + 16, all, 4) == 0) { if(memcmp(d + 2, "\xFF\xFF\xFF\xFF\xFF\xFF", 6) != 0) FAIL("peer broadcast"); peerBroadcasts++; }
+		else { if(memcmp(p + 16, PEER_IP, 4) != 0 || memcmp(d + 2, PEER_MAC, 6) != 0) FAIL("peer address"); peerDirect++; }
+	}
+#endif
 	else if(type == 0x806)
 	{
 		if(p[7] == 1 && memcmp(p + 24, ROUTER, 4) == 0)
@@ -362,13 +382,26 @@ static bool noBlockWrites; // A chip that only takes bytes.
 static bool noMultiBlocks; // A chip that only takes one block per command.
 static u32 blockWrites, multiBlocks;
 bool TMIO_present(void) { return true; }
+#ifdef __ARM11__
+// The chip was reset before this.
+void TMIO_init(void)
+{
+	if(*(vu8*)(g_ioBase + 0x40180) != 1 || *(vu16*)(g_ioBase + 0x47014) != 0 || *(vu16*)(g_ioBase + 0x47028) != 1) FAIL("power");
+	selected = running = stubRan = lzDone = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); memset(func0, 0, sizeof(func0));
+}
+#else
 void TMIO_init(void) {}
+#endif
 void TMIO_deinit(void) {}
 void TMIO_initPort(TmioPort *const p, const u8 n) { memset(p, 0, sizeof(*p)); p->portNum = n; }
 void TMIO_powerupSequence(TmioPort *const p) { (void)p; coYield(); }
+#ifdef __ARM11__
+static bool dsRadio(void) { return false; }
+#else
 // In DS mode the 3DS side leaves the antenna with the radio of the DS. The chip doesn't answer then. Switching it back
 // doesn't touch the firmware in the RAM (test 18).
 static bool dsRadio(void) { return (*(vu16*)(IO_MAP + 0x4004C04) & 0x100) != 0; }
+#endif
 u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 {
 	coPoll(); if(dsRadio()) return STATUS_ERR_CMD_TIMEOUT;
@@ -435,8 +468,13 @@ static void emptyGameQueue(void) { while(gameNetPeek() != NULL) gameNetPop(); }
 // A packet for the game arrives (the queue must be on, see gameNetEnable()).
 static void dataOk(void)
 {
+#ifdef __ARM11__
+	const u32 got = udpGot; udp(ROUTER, OURS, MAC, 5000, 5001, "d", 1, false); step(1);
+	CHECK(udpGot == got + 1 && udpPort == 5001 && udpSize == 1 && udpData[0] == 'd');
+#else
 	emptyGameQueue(); udp(ROUTER, OURS, MAC, 5000, 5001, "d", 1, false); step(1);
 	CHECK(gameNetPeek() != NULL); emptyGameQueue();
+#endif
 }
 static void connectOk(void)
 {
@@ -444,6 +482,32 @@ static void connectOk(void)
 	printf("start: res %X step %u frames %u, polls %u\n", r, st->step, g_shared.frames - s, g_polls - p);
 	CHECK(r == 0); CHECK(memcmp(wifiGetIp(), OURS, 4) == 0);
 }
+#ifdef __ARM11__
+static void setFirmware(void)
+{
+	static u32 fw[9 + 400]; const u32 parts[9] = {0x57463641, 0x524C00, 1203, 0x53FE18, 8, 0x527000, 10, 0x524C00, 4}; memcpy(fw, parts, 36);
+	u8 *const fd = (u8*)&fw[9]; for(u32 i = 0; i < 1203; i++) fd[i] = i * 7; memcpy(&fd[1203], "DATA0000STUB000000ARGS", 22);
+	g_firmware = (const u8*)fw; g_firmwareSize = 36 + 1203 + 22; lzWant = 1203;
+}
+static void peerSend(void) { netSendPeer("hello", 5); step(1); }
+// Two consoles find each other and then send directly.
+static void testPeer(void)
+{
+	static const u8 all[4] = {255, 255, 255, 255}, allMac[6] = {255, 255, 255, 255, 255, 255};
+	netSendPeer("hello", 5); connectOk(); step(1); CHECK(peerBroadcasts == 0); // Not before we are connected.
+	peerSend(); peerSend(); CHECK(peerBroadcasts == 2 && peerDirect == 0);
+	udp(OURS, all, allMac, 4952, 4952, "own", 3, false); step(1); CHECK(udpGot == 0); // Comes back from the AP.
+	peerMac = PEER_MAC;
+	udp(PEER_IP, all, allMac, 4952, 4952, "abc", 3, false); step(1);
+	CHECK(udpGot == 1 && udpPort == 4952 && udpSize == 3 && memcmp(udpData, "abc", 3) == 0);
+	peerSend(); peerSend(); CHECK(peerBroadcasts == 2 && peerDirect == 2);
+	udp(PEER_IP, OURS, MAC, 4952, 4952, "defg", 4, false); step(1); CHECK(udpGot == 2 && udpSize == 4);
+	udp(PEER_IP, OURS, MAC, 4952, 4952, "bad", 3, true); step(1); CHECK(udpGot == 2);
+	udp(PEER_IP, all, allMac, 4951, 4951, "x", 1, false); step(1); CHECK(udpGot == 2); // Other broadcasts are not for us.
+	peerMac = AP; dataOk();
+	step(200); peerSend(); CHECK(peerBroadcasts == 3 && peerDirect == 2); // Forgotten.
+}
+#endif
 int main(int argc, char **argv)
 {
 	aesInit();
@@ -458,10 +522,20 @@ int main(int argc, char **argv)
 	CHECK(memcmp(h, "\x75\x0C\x78\x3E\x6A\xB0\xB5\x03\xEA\xA8\x6E\x31\x0A\x5D\xB7\x38", 16) == 0);
 	u8 rc4[9]; memcpy(rc4, "Plaintext", 9); rc4Skip((const u8*)"Key", 3, 0, rc4, 9);
 	CHECK(memcmp(rc4, "\xBB\xF3\x16\xE8\xD9\x40\xAF\x0A\xD3", 9) == 0);
+#ifdef __ARM11__
+	mapIo(0x10100000, 0x50000); g_ioBase = IO_MAP + 0x10100000;
+	*(vu16*)(g_ioBase + 0x47014) = 1;
+	CHECK(wifiStart() == AR6K_ERR_FW_FILE);
+	setFirmware();
+#else
 	// The register that selects the chip.
 	mapIo(0x4004000, 0x1000);
 	*(vu16*)(IO_MAP + 0x4004C04) = 0x101;
+#endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
+#ifdef __ARM11__
+	if(strcmp(mode, "peer") == 0) { testPeer(); printf("OK\n"); return 0; }
+#else
 	// Only the firmware in the chip gets started, also for later starts. The same in DSi mode and in DS mode (_ds), where
 	// the antenna is still switched to the radio of the DS. If it is damaged, nothing gets uploaded and the start fails.
 	if(strncmp(mode, "reuse", 5) == 0 || strncmp(mode, "damaged", 7) == 0)
@@ -521,15 +595,24 @@ int main(int argc, char **argv)
 		gameNetEnable(false); udp(ROUTER, other, MAC, 80, 5001, "z", 1, false); step(1); CHECK(gameNetPeek() == NULL);
 		printf("OK\n"); return 0;
 	}
+#endif
 	selected = false; connectOk();          // Chip not selected yet.
+#ifdef __ARM11__
+	CHECK(uploads == 1 && ramBootFails == 0);
+#else
 	CHECK(uploads == 0 && ramBootFails == 0); // The firmware in the RAM survived turning function 1 off and on.
+#endif
 	gameNetEnable(true); dataOk(); step(40); dataOk();
 	connectOk();                            // Chip already running like after the 3DS side used it.
 	const u8 dis[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 2}; dataOk(); event(0x1003, dis, 9);
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(wifiGetIp() == NULL);
 	u32 oldBoots = boots, oldFrames = g_shared.frames; connectOk();
+#ifdef __ARM11__
+	CHECK(boots == oldBoots + 1);
+#else
 	// Without starting the chip again. The simulated one is slow. WPA1 has 2 more messages for the group key.
 	CHECK(boots == oldBoots && g_shared.frames - oldFrames < (wpa1 ? 175u : 150u));
+#endif
 	// The network is gone for a while.
 	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
 	g_shared.networks[1].ssid[0] = 'h'; CHECK(wifiStart() == WIFI_ERR_NOT_FOUND); g_shared.networks[1].ssid[0] = 'H';
@@ -555,14 +638,21 @@ int main(int argc, char **argv)
 	arpAnswers = false; u32 lost = 0, lostRes = 0; while(lostRes == 0 && lost < 2000) { coYield(); lostRes = wifiUpdate(17); lost++; }
 	printf("lost: res %u after %u frames\n", lostRes, lost); CHECK(lostRes == WIFI_ERR_LOST && lost > 60 * 4 && lost < 60 * 12); CHECK(wifiGetIp() == NULL);
 	arpAnswers = true; groupReplies = 0; resetGtk(); oldBoots = boots; connectOk(); step(60 * 20);
+#ifndef __ARM11__
 	CHECK(boots == oldBoots);
+#endif
 	groupReplies = 0; resetGtk(); wifiStop(); CHECK(wifiGetIp() == NULL);
 	// Start again.
 	connectOk(); wifiStop();
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
+#ifdef __ARM11__
+	CHECK(*(vu16*)(g_ioBase + 0x47014) == 1 && *(vu8*)(g_ioBase + 0x40180) == 0 && *(vu16*)(g_ioBase + 0x47028) == 0); // Like before.
+	CHECK(blockWrites == 0 && multiBlocks == 0);
+#else
 	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
 	CHECK(noBlockWrites ? blockWrites == 0 : blockWrites > 0);
 	CHECK(noMultiBlocks ? multiBlocks == 0 : multiBlocks > 0);
+#endif
 	printf("OK\n"); return 0;
 }
