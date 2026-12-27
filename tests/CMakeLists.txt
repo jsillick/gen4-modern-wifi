@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tests of the Wi-Fi core on the PC, built from the top CMakeLists.txt.
 cmake_minimum_required(VERSION 3.20)
-project(ds_wifi_tests LANGUAGES C)
+project(ds_wifi_tests LANGUAGES C CXX)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_testing()
 
@@ -44,6 +44,18 @@ extract(ar6k_sdio.c "${ROOT}/source/wifi/ar6k_sdio.c" --all --replace 0x04004C04
 list(APPEND WIFI "${INC}/ar6k_sdio.c")
 add_test_program(sim sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
 
+# The same for GBA games on the 3DS.
+add_test_program(sim_arm11 sim.c ${WIFI} "${ROOT}/source/wifi/game_net.c")
+target_compile_definitions(sim_arm11 PRIVATE __ARM11__)
+# When it connects again there, remote input and packets for the other console.
+add_test_program(gba_host_test gba_host_test.c "${ROOT}/gba/wifi/input_redirection.c")
+target_compile_definitions(gba_host_test PRIVATE __ARM11__)
+# The link cable of GBA games between 2 consoles with a bad network. gba/pc has a test with real games.
+add_test_program(gba_tunnel_test "${ROOT}/gba/pc/tunnel_test.c" "${ROOT}/gba/source/gen3_tunnel.c")
+foreach(name gba_host_test gba_tunnel_test)
+	target_include_directories(${name} PRIVATE "${ROOT}/gba/include")
+endforeach()
+
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)"
 	--replace 0x04000208 "(IO_MAP + 0x04000208)")
@@ -76,13 +88,14 @@ extract(launcher.inc "${ROOT}/source/arm7/launcher.c" --defines "(VENEER|LDR_|BX
 	"static void writeMirrorCheck" "static u32* patchMirrorCheck")
 add_test_program(launcher_test launcher_test.c "${INC}/launcher.inc")
 
-foreach(name sim arm7_test host_test launcher_test game_wm_test game_wm_games_test game_nvram_test)
+foreach(name sim sim_arm11 gba_host_test gba_tunnel_test arm7_test host_test launcher_test game_wm_test game_wm_games_test game_nvram_test)
 	target_include_directories(${name} PRIVATE "${ROOT}/include" "${ROOT}/source")
 endforeach()
-foreach(name sim host_test game_wm_test game_wm_games_test game_nvram_test)
+foreach(name sim sim_arm11 gba_tunnel_test host_test game_wm_test game_wm_games_test game_nvram_test)
 	sanitize(${name} -fsanitize=address,undefined)
 endforeach()
 sanitize(arm7_test -fsanitize=undefined)
+sanitize(gba_host_test -fsanitize=undefined)
 
 add_test(NAME wifi_arm7 COMMAND sim)
 add_test(NAME wifi_arm7_reuse_firmware COMMAND sim reuse)
@@ -96,6 +109,13 @@ add_test(NAME wifi_arm7_single_blocks COMMAND sim single) # Falls back to writin
 foreach(security wpa1 wpa1_aes wpa2_tkip mixed)
 	add_test(NAME wifi_arm7_${security} COMMAND sim ${security})
 endforeach()
+foreach(mode wpa2 wpa1 wpa1_aes wpa2_tkip mixed peer)
+	add_test(NAME wifi_gba_${mode} COMMAND sim_arm11 ${mode})
+endforeach()
+add_test(NAME gba_host COMMAND gba_host_test)
+add_test(NAME gba_host_no_networks COMMAND gba_host_test config)
+add_test(NAME gba_host_no_firmware COMMAND gba_host_test fw)
+add_test(NAME gba_tunnel COMMAND gba_tunnel_test)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
 add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
 add_test(NAME host COMMAND host_test)
@@ -111,7 +131,9 @@ endif()
 # The finished program.
 add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/header_test.py"
 	"${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${ROOT}/include")
-set_property(TEST header PROPERTY SKIP_RETURN_CODE 77)
+add_test(NAME gba_header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/gba_header_test.py"
+	"${CORE_BIN_DIR}/gen4-modern-wifi-gba.bin" "${ROOT}/include")
+set_property(TEST header gba_header PROPERTY SKIP_RETURN_CODE 77)
 
 get_property(names DIRECTORY PROPERTY TESTS)
 set_property(TEST ${names} PROPERTY TIMEOUT 60)
@@ -137,6 +159,32 @@ if(APPLE AND TWL_LAUNCHER AND LUMA_DIR)
 	target_compile_options(launcher_patch_test PRIVATE -w)
 	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${CORE_BIN_DIR}/gen4-modern-wifi-dsi.bin" ${TWL_LAUNCHER_DEC})
 	set_tests_properties(launcher_patch PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
+# The rest of Luma3DS that is for GBA games: Reading the firmware from a made up system module, the networks from a
+# simulated flash chip and adding our program to AgbBg. Only with -DLUMA_DIR=<Luma3DS>.
+if(LUMA_DIR)
+	get_filename_component(ARM9 "${LUMA_DIR}/arm9/source" ABSOLUTE)
+	# The original lzss_decompress() only works with addresses of 32 bits.
+	extract(lzss.inc "${ARM9}/firm.c" --replace "-(v1 >> 24)" "-(int)(v1 >> 24)" --replace "-(v1 & 0xFFFFFF)" "-(int)(v1 & 0xFFFFFF)"
+		"int lzss_decompress")
+	add_test_program(firmware_test firmware_test.c "${INC}/lzss.inc")
+	extract(settings.inc "${ARM9}/wifi_settings.c" --defines "(?!REG_)[A-Z_0-9]+ " --replace REG_CFG11_SPI regCfg
+		--replace REG_NSPI_CNT regCnt --replace REG_NSPI_CS regCs --replace REG_NSPI_BLKLEN regBlklen --replace REG_NSPI_FIFO regFifo
+		--replace REG_NSPI_STAT regStat "static bool waitTransfer" "static bool waitFifo" "static bool readFlash" "static u16 crc16"
+		"static u16 get16" "u32 readWifiNetworks")
+	add_test_program(settings_test settings_test.cpp "${INC}/settings.inc")
+	extract(agb_wifi.inc "${ARM9}/agb_wifi.c" --all --replace "(*(vu32 *)0x10011000)" "((u32)rand())")
+	add_test_program(agb_patch_test agb_patch_test.c "${INC}/agb_wifi.inc")
+	foreach(name firmware_test settings_test agb_patch_test)
+		target_compile_options(${name} PRIVATE -iquote "${ARM9}") # Not -I, it has a strings.h
+		sanitize(${name} -fsanitize=address,undefined)
+	endforeach()
+	add_test(NAME gba_firmware COMMAND firmware_test)
+	add_test(NAME gba_settings COMMAND settings_test)
+	add_test(NAME gba_patch COMMAND agb_patch_test "${CORE_BIN_DIR}/gen4-modern-wifi-gba.bin")
+	set_property(TEST gba_patch PROPERTY SKIP_RETURN_CODE 77)
+	set_property(TEST gba_firmware gba_settings gba_patch PROPERTY TIMEOUT 60)
 endif()
 
 # The options file that the menus write and the loaders read.

@@ -256,9 +256,12 @@ static void netSend(const u8 dst[6], const u16 type, const void *const data, con
 	if(res != 0) g_sendError = res;
 }
 
-// The game gets all received packets through game_net.c, so there is nothing for us here.
+// DS games get all received packets through game_net.c, so there is nothing for us here.
 static void netUdp(const u16 port, const u8 *const data, const u32 size)
 {
+#ifdef __ARM11__
+	udpReceived(port, data, size);
+#endif
 	(void)port;
 	(void)data;
 	(void)size;
@@ -291,8 +294,13 @@ static u32 startAll(void)
 	g_status.step = WIFI_STEP_POWER;
 	TRY(AR6K_powerOn());
 	TRY(AR6K_sdioInit());
+#ifdef __ARM11__
+	TRY(AR6K_sdioEnableFunc1());
+	TRY(AR6K_sdioSetupBus());
+#else
 	TRY(AR6K_sdioSetupBus());
 	TRY(AR6K_sdioEnableFunc1());
+#endif
 
 	g_status.step = WIFI_STEP_FIRMWARE;
 	TRY(AR6K_restartFirmware());
@@ -343,7 +351,9 @@ u32 wifiUpdate(const u32 ms)
 		if(res != 0) break;
 
 		if(packet.kind == AR6K_PACKET_DATA) netHandle(packet.src, packet.type, packet.data, packet.size);
+#ifndef __ARM11__
 		gameNetHandle(&packet);
+#endif
 	}
 	if(res == AR6K_ERR_TIMEOUT) res = 0; // No more packets.
 
@@ -351,15 +361,19 @@ u32 wifiUpdate(const u32 ms)
 	{
 		netTick(ms);
 		res = g_sendError;
+#ifndef __ARM11__
 		if(res == 0 && netGetIp() != NULL) res = gameNetSend();
+#endif
 		if(res == 0 && netIsLost()) res = WIFI_ERR_LOST;
 	}
+#ifndef __ARM11__ // It waits too long before the next try. Nobody would empty the mailbox of the chip.
 	if(res == WIFI_ERR_DISCONNECTED || res == WIFI_ERR_LOST)
 	{
 		g_running   = false;
 		g_chipReady = true; // The next wifiStart() only has to connect.
 		return res;
 	}
+#endif
 	if(res != 0) turnOff(); // Don't wait for a broken connection.
 
 	return res;

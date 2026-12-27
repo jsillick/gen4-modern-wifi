@@ -5,6 +5,7 @@
 #                            before nds-bootstrap's cache.
 #  gen4-modern-wifi-dsi.bin: nds-bootstrap and TWiLight Menu++'s cartridge launcher load it on the DSi, at the top of the
 #                            memory that nds-bootstrap leaves to it.
+#  gen4-modern-wifi-gba.bin: For GBA games on the 3DS (gba/). Luma3DS puts it into AgbBg.
 #
 #   cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
 #
@@ -44,6 +45,14 @@ endfunction()
 
 add_module(gen4-modern-wifi-input-3ds 0x0DFAC000 input/input.c)
 add_module(gen4-modern-wifi-input-dsi 0x0CF78000 input/input.c)
+
+# For GBA games on the 3DS. Luma3DS adds it to AgbBg, see include/gba_wifi.h.
+ExternalProject_Add(gen4-modern-wifi-gba
+	SOURCE_DIR "${CMAKE_SOURCE_DIR}/gba"
+	BINARY_DIR "${CMAKE_BINARY_DIR}/gen4-modern-wifi-gba"
+	CMAKE_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/devkitarm.cmake" "-DOUT_DIR=${CORE_BIN_DIR}"
+	INSTALL_COMMAND ""
+	BUILD_ALWAYS ON)
 
 option(GEN4_WIFI_TESTS "Build the tests (on the PC)" ON)
 if(GEN4_WIFI_TESTS)

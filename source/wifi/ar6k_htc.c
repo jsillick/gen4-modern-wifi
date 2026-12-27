@@ -77,8 +77,13 @@ static u32 paddedSize(const u32 size)
 // Frames go to and come from the mailbox in one command. Each command takes a while, so a command per block limited us
 // to about 195 big frames per second, and a command per byte made a big packet take several frames. In case a chip
 // doesn't take that, the fallbacks are a command per block and, for writes, per byte.
+#ifdef __ARM11__
+static bool g_singleBlocks = true; // gba/wifi/tmio.c can only read single blocks.
+static bool g_bytesOnly = true;
+#else
 static bool g_singleBlocks = false;
 static bool g_bytesOnly = false;
+#endif
 #define MAX_SEND_SIZE ((sizeof(FrameHeader) + AR6K_HTC_MAX_SEND + AR6K_BLOCK_SIZE - 1) & ~(AR6K_BLOCK_SIZE - 1))
 alignas(4) static u8 g_txBuf[MAX_SEND_SIZE];
 
