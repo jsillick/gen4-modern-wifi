@@ -38,6 +38,7 @@ static void publish(void)
 	const u8 *const ip = wifiGetIp();
 	if(ip != NULL) for(u32 i = 0; i < 4; i++) g_state.ip[i] = ip[i];
 	g_state.connected = ip != NULL;
+	g_state.step      = wifiGetStatus()->step;
 	g_state.pressed   = inputRedirectionGetPressed();
 	if(inputRedirectionHomePressed()) g_state.home++;
 	if(inputRedirectionPowerPressed()) g_state.power++;

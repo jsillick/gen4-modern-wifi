@@ -28,10 +28,12 @@ typedef struct
 	void (*sleepUs)(u32 us);     // At least this time.
 	u32 (*getMs)(void);          // Any clock that counts up. May overflow.
 	void (*step)(DsRadioStep s); // Before each step, can be NULL.
+	void (*prepare)(u32 way);    // Starts the firmware. The antenna still belongs to the Atheros chip.
 } DsRadioHost;
 
-// Ways to connect the baseband chip. It's a part of the Atheros chip in the 3DS and it's not known yet what that needs.
-#define DS_RADIO_NUM_WAYS         (5u)
+// Ways to connect the baseband chip. It's a part of the Atheros chip in the 3DS, which also provides the clock. That chip
+// needs its firmware for it. 0: Firmware just started, 1: also ready for commands, 2: waits longer, 3: switches twice.
+#define DS_RADIO_NUM_WAYS         (4u)
 typedef struct
 {
 	bool tried;

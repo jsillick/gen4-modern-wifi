@@ -8,6 +8,8 @@
 #include "message.h"
 #include "game_link.h"
 #include "gba_wifi.h"
+#include "gba_host.h"
+#include "wifi/wifi.h"
 #include "ds_radio.h"
 
 #define CHANNEL        (7u)
@@ -23,6 +25,7 @@
 #define REG16(offset)  (*(const vu16*)(IO_COMMON_BASE + (offset)))
 
 extern const GbwData __data__;
+extern const u8 g_wifiCode[];
 
 enum { HELLO = 1, PING = 2, PONG = 3 };
 typedef struct
@@ -106,6 +109,52 @@ static void beforeStep(const DsRadioStep step)
 	sleepMs(200);
 }
 
+// Our normal Wi-Fi code starts the firmware of the Atheros chip. It never gets as far as connecting to something.
+static u32 noPacket(void *packet)
+{
+	(void)packet;
+	return 0;
+}
+
+static void ignorePacket(const void *packet, u32 size)
+{
+	(void)packet;
+	(void)size;
+}
+
+static const GbaApi *g_wifi = NULL;
+
+static void prepare(const u32 way)
+{
+	if(g_wifi == NULL)
+	{
+		static DswNetwork networks[DSW_MAX_NETWORKS]; // One that doesn't exist. It needs one to start.
+		networks[0].ssid[0]  = '?';
+		networks[0].ssidSize = 1;
+		GbaHost host = {.ioBase = IO_COMMON_BASE, .getTicks = ticks, .ticksPerMs = TICKS_PER_MS, .networks = networks,
+		                .firmware = __data__.firmware, .firmwareSize = __data__.firmwareSize,
+		                .peerSend = noPacket, .peerReceive = ignorePacket};
+		for(u32 i = 0; i < 16; i++) host.random[i] = __data__.random[i];
+		g_wifi = ((GbaStartFunc)(uintptr_t)g_wifiCode)(&host);
+	}
+
+	const GbaState *const s = g_wifi->state;
+	const u32 start = getMs();
+	while(s->failures == 0 && !s->stopped && getMs() - start < 15000)
+	{
+		if(s->step == WIFI_STEP_SCAN || (way == 0 && s->step >= WIFI_STEP_SERVICES)) break;
+		g_wifi->run(1000);
+	}
+
+	line(7);
+	text("Atheros: step ");
+	dec(s->step);
+	text("  error ");
+	dec(s->error);
+	text(" in ");
+	dec(s->errorStep);
+}
+
 static void showRegisters(const u32 num)
 {
 	const DsRadioInfo *const info = dsRadioGetInfo();
@@ -170,7 +219,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	linkThreadStart(arg);
 
 	line(0);
-	text("DS radio test 3");
+	text("DS radio test 4");
 	line(1);
 	text("before: switch ");
 	hex(REG16(0x47014), 4);
@@ -179,7 +228,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 	text("  power ");
 	hex(REG8(0x40180), 2);
 
-	const DsRadioHost host = {IO_COMMON_BASE, sleepUs, getMs, beforeStep};
+	const DsRadioHost host = {IO_COMMON_BASE, sleepUs, getMs, beforeStep, prepare};
 	const u32 res = dsRadioStart(&host, __data__.calibration, CHANNEL);
 	if(res != DS_RADIO_OK)
 	{
@@ -290,7 +339,7 @@ void __attribute__((noreturn)) radioTestMain(void *arg)
 			text("Way ");
 			for(u32 i = 0; i < DS_RADIO_NUM_WAYS; i++) if(info->ways[i].tried) way = i;
 			dec(way);
-			line(7);
+			line(10);
 			text("Packets of other networks: ");
 			dec(info->foreign);
 			line(8);

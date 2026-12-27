@@ -375,42 +375,25 @@ static bool startMac(void)
 	return false;
 }
 
-// The Atheros chip might look at the switch only when it leaves the reset, so most ways also reset it.
+// Never resets the Atheros chip, that would erase its firmware. The times are the ones of the 3DS system.
 static void connectBaseband(const u32 way)
 {
-	switch(way)
+	if(REG_WIFI_IFACE != 0)
 	{
-		case 0: // Only the switch.
-			REG_WIFI_NRST  = g_oldNrst | 1u;
-			REG_WIFI_POWER = 1;
-			REG_WIFI_IFACE = 1;
-			g_host.sleepUs(10000);
-			break;
-		case 1: // Reset after the switch.
-			REG_WIFI_IFACE = 1;
-			g_host.sleepUs(1000);
-			REG_WIFI_NRST = g_oldNrst & ~1u;
-			g_host.sleepUs(10000);
-			REG_WIFI_NRST = g_oldNrst | 1u;
-			g_host.sleepUs(50000);
-			break;
-		case 2: // In reset the whole time.
-			REG_WIFI_NRST = g_oldNrst & ~1u;
-			g_host.sleepUs(50000);
-			break;
-		default: // Also turns the power off. 4: With more time.
-		{
-			const u32 us = (way == 3 ? 20000 : 300000);
-			REG_WIFI_NRST  = g_oldNrst & ~1u;
-			REG_WIFI_IFACE = 0;
-			REG_WIFI_POWER = 0;
-			g_host.sleepUs(us);
-			REG_WIFI_IFACE = 1;
-			REG_WIFI_POWER = 1;
-			g_host.sleepUs(us);
-			REG_WIFI_NRST = g_oldNrst | 1u;
-			g_host.sleepUs(us);
-		}
+		REG_WIFI_IFACE = 0;
+		g_host.sleepUs(5000);
+	}
+	REG_WIFI_POWER = 1;
+	g_host.prepare(way);
+	g_host.sleepUs(4000);
+	REG_WIFI_IFACE = 1;
+	g_host.sleepUs(way == 2 ? 500000 : 5000);
+	if(way == 3)
+	{
+		REG_WIFI_IFACE = 0;
+		g_host.sleepUs(50000);
+		REG_WIFI_IFACE = 1;
+		g_host.sleepUs(50000);
 	}
 }
 

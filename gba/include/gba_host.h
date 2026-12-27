@@ -34,6 +34,7 @@ typedef struct
 	volatile uint32_t failures;   // Failed tries to connect and lost connections.
 	volatile uint32_t error;      // Last error and the step (see WifiStep) it happened in.
 	volatile uint32_t errorStep;
+	volatile uint32_t step;       // Current one.
 	volatile uint32_t pressed;    // Bits 0-11: A, B, Select, Start, right, left, up, down, R, L, X, Y.
 	volatile uint32_t home;       // How often these were pressed.
 	volatile uint32_t power;
