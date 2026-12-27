@@ -34,6 +34,7 @@
 #define REG_ERROR_INT_STATUS  (0x402u)
 #define REG_LOOKAHEAD_VALID   (0x405u)
 #define REG_LOOKAHEAD0        (0x408u)
+#define REG_INT_ENABLE        (0x418u) // 4 registers.
 
 #define ERROR_INT_TX_OVERFLOW (1u)
 
@@ -283,6 +284,21 @@ u32 AR6K_htcStart(void)
 
 	return 0;
 }
+
+#ifdef __ARM11__
+u32 AR6K_htcStop(void)
+{
+	for(u32 i = 0; i < 4; i++) TRY(AR6K_write8(1, REG_INT_ENABLE + i, 0));
+
+	u32 res = 0;
+	for(u32 i = 0; i < 100 && res == 0; i++)
+	{
+		Ar6kPacket dropped;
+		res = AR6K_htcReceive(&dropped, 0);
+	}
+	return (res == AR6K_ERR_TIMEOUT ? 0 : res);
+}
+#endif
 
 u8 AR6K_htcGetEndpoint(const Ar6kService service)
 {

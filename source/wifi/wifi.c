@@ -287,7 +287,7 @@ u32 wifiStartNetwork(void)
 	return AR6K_ERR_TIMEOUT;
 }
 
-static u32 startAll(void)
+static u32 startChip(void)
 {
 	// Don't report the state of the last connection.
 	memset(&g_status, 0, sizeof(g_status));
@@ -310,6 +310,12 @@ static u32 startAll(void)
 	g_status.step = WIFI_STEP_WMI;
 	TRY(AR6K_wmiStart());
 	g_macValid = true;
+	return 0;
+}
+
+static u32 startAll(void)
+{
+	TRY(startChip());
 	TRY(wifiConnect());
 	return wifiStartNetwork();
 }
@@ -338,6 +344,28 @@ u32 wifiStart(void)
 
 	return res;
 }
+
+#ifdef __ARM11__
+static u32 prepareDsRadio(const u32 flags)
+{
+	TRY(startChip());
+	if(flags & WIFI_DS_RADIO_SLEEP) TRY(AR6K_allowSleep());
+	if(flags & WIFI_DS_RADIO_EXIT)
+	{
+		TRY(AR6K_wmiHostExit());
+		TRY(AR6K_htcStop());
+	}
+	return 0;
+}
+
+u32 wifiPrepareDsRadio(const u32 flags)
+{
+	g_running = g_chipReady = false;
+	const u32 res = prepareDsRadio(flags);
+	if(res != 0) turnOff();
+	return res;
+}
+#endif
 
 u32 wifiUpdate(const u32 ms)
 {

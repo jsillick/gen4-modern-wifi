@@ -51,6 +51,11 @@ typedef struct
 // Waits until the firmware accepts commands. Call after AR6K_htcStart().
 u32 AR6K_wmiStart(void);
 
+#ifdef __ARM11__
+// Tells the firmware that nobody will use it anymore. The 3DS system does this before it switches to the radio of the DS.
+u32 AR6K_wmiHostExit(void);
+#endif
+
 // Our MAC address. Valid after AR6K_wmiStart().
 const u8* AR6K_wmiGetMac(void);
 

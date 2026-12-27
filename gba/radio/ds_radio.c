@@ -375,26 +375,16 @@ static bool startMac(void)
 	return false;
 }
 
-// Never resets the Atheros chip, that would erase its firmware. The times are the ones of the 3DS system.
+// The Atheros chip must not be reset after prepare(), that would erase its firmware. The times are from the 3DS system.
 static void connectBaseband(const u32 way)
 {
-	if(REG_WIFI_IFACE != 0)
-	{
-		REG_WIFI_IFACE = 0;
-		g_host.sleepUs(5000);
-	}
+	REG_WIFI_IFACE = 0;
 	REG_WIFI_POWER = 1;
+	g_host.sleepUs(5000);
 	g_host.prepare(way);
-	g_host.sleepUs(4000);
+	g_host.sleepUs(way == 1 ? 500000 : 4000);
 	REG_WIFI_IFACE = 1;
-	g_host.sleepUs(way == 2 ? 500000 : 5000);
-	if(way == 3)
-	{
-		REG_WIFI_IFACE = 0;
-		g_host.sleepUs(50000);
-		REG_WIFI_IFACE = 1;
-		g_host.sleepUs(50000);
-	}
+	g_host.sleepUs(way == 1 ? 500000 : 5000);
 }
 
 // Leaves the Atheros chip the way it was. It has to start again if it was reset.

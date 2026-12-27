@@ -52,6 +52,11 @@ u32 AR6K_bmiGetTargetId(u32 *const version, u32 *const type);
 // Function 1 must be enabled.
 u32 AR6K_restartFirmware(void);
 
+#ifdef __ARM11__
+// Undoes what AR6K_restartFirmware() did to keep the chip awake. Only while the firmware is running.
+u32 AR6K_allowSleep(void);
+#endif
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

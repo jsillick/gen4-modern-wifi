@@ -54,6 +54,11 @@ typedef struct
 // Waits for the firmware and connects all services.
 u32 AR6K_htcStart(void);
 
+#ifdef __ARM11__
+// Turns the interrupts of the chip off and drops the packets that are left.
+u32 AR6K_htcStop(void);
+#endif
+
 u8 AR6K_htcGetEndpoint(const Ar6kService service);
 
 // Sends 2 buffers as one packet. May receive and drop packets while waiting for credits.

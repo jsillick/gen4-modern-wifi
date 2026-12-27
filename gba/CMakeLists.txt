@@ -66,7 +66,7 @@ add_executable(ds-radio-test ${FILES} gen3_client.h "${GBA}/radio/ds_radio.c" "$
 add_binary(ds-radio-test "${ARM11};-mno-unaligned-access" "${GBA}/linker.ld")
 target_include_directories(ds-radio-test PRIVATE "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(ds-radio-test PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-tree-loop-distribute-patterns -Wno-unused-function>)
-target_compile_definitions(ds-radio-test PRIVATE DS_RADIO_TEST)
+target_compile_definitions(ds-radio-test PRIVATE DS_RADIO_TEST __ARM11__)
 target_link_options(ds-radio-test PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments)
 target_link_libraries(ds-radio-test PRIVATE gcc)
 add_custom_command(TARGET ds-radio-test POST_BUILD

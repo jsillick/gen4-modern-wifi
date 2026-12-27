@@ -197,12 +197,13 @@ static u32 bmiWriteReg(const u32 addr, const u32 val)
 	return bmiCmd(cmd, 3, NULL, 0);
 }
 
-static u32 bmiSetRegBits(const u32 addr, const u32 bits)
+static u32 bmiSetRegBits(const u32 addr, const u32 bits, u32 *const old)
 {
 	const u32 cmd[2] = {BMI_READ_SOC_REG, addr};
 	u32 val;
 	TRY(bmiCmd(cmd, 2, NULL, 0));
 	TRY(AR6K_mboxRead32(&val));
+	if(old != NULL) *old = val;
 	return bmiWriteReg(addr, val | bits);
 }
 
@@ -215,6 +216,8 @@ u32 AR6K_hostInterest(void)
 }
 
 #ifdef __ARM11__
+static u32 g_oldScratch = 0;
+
 static u32 bmiLzStart(const u32 addr)
 {
 	const u32 cmd[2] = {BMI_LZ_STREAM_START, addr};
@@ -309,8 +312,12 @@ static u32 restart(void)
 	TRY(AR6K_bmiGetTargetId(&version, &type));
 
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_APP_HOST_INTEREST, 2));
-	TRY(bmiSetRegBits(SOC_LOCAL_SCRATCH0, 1u<<3));
-	TRY(bmiSetRegBits(SOC_SYSTEM_SLEEP, 1));
+#ifdef __ARM11__
+	TRY(bmiSetRegBits(SOC_LOCAL_SCRATCH0, 1u<<3, &g_oldScratch));
+#else
+	TRY(bmiSetRegBits(SOC_LOCAL_SCRATCH0, 1u<<3, NULL));
+#endif
+	TRY(bmiSetRegBits(SOC_SYSTEM_SLEEP, 1, NULL));
 #ifndef __ARM11__ // Not needed after a reset.
 	TRY(bmiWriteReg(SOC_CLOCK_CONTROL, 5));
 #endif
@@ -352,6 +359,16 @@ static u32 restart(void)
 	TRY(AR6K_diagRead32(boardData + BOARD_VERSION, &boardVersion));
 	return (boardVersion>>24 == 0x60 ? 0 : AR6K_ERR_BOARD);
 }
+
+#ifdef __ARM11__
+u32 AR6K_allowSleep(void)
+{
+	u32 val;
+	TRY(AR6K_diagRead32(SOC_SYSTEM_SLEEP, &val));
+	TRY(AR6K_diagWrite32(SOC_SYSTEM_SLEEP, val & ~1u));
+	return AR6K_diagWrite32(SOC_LOCAL_SCRATCH0, g_oldScratch);
+}
+#endif
 
 u32 AR6K_restartFirmware(void)
 {

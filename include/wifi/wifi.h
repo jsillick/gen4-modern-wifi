@@ -81,6 +81,14 @@ u32 wifiStartNetwork(void);
 // Doesn't wait for packets. Turns WiFi off and returns an error if the connection is lost.
 u32 wifiUpdate(const u32 ms);
 
+#ifdef __ARM11__
+// Starts the chip and its firmware for the radio of the DS, which is a part of it. Then the host can switch the antenna.
+// The same order as in the 3DS system. The flags leave parts out for tests.
+#define WIFI_DS_RADIO_SLEEP    (1u) // The chip may sleep.
+#define WIFI_DS_RADIO_EXIT     (2u) // Tells the firmware that we are leaving.
+u32 wifiPrepareDsRadio(const u32 flags);
+#endif
+
 // Disconnects and turns WiFi off.
 void wifiStop(void);
 

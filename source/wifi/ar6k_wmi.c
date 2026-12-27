@@ -47,6 +47,7 @@
 #define CMD_SET_KEEPALIVE       (0x003Du)
 #define CMD_SET_WSC_STATUS      (0x0041u)
 #define CMD_SET_HEARTBEAT       (0x0047u)
+#define CMD_HOST_EXIT           (0x0049u)
 
 // Extension commands.
 #define EXT_DBGLOG_CONFIG       (0x2009u)
@@ -372,6 +373,14 @@ static u32 setScanParams(const u16 activeTime, const u16 passiveTime, const u8 f
 	const ScanParams params = {0xFFFF, 0xFFFF, 0xFFFF, activeTime, passiveTime, 3, flags, 0, 0, 0};
 	return sendCmd(CMD_SET_SCAN_PARAMS, &params, sizeof(params));
 }
+
+#ifdef __ARM11__
+u32 AR6K_wmiHostExit(void)
+{
+	TRY(setScanParams(20, 50, 0));
+	return sendCmd(CMD_HOST_EXIT, NULL, 0);
+}
+#endif
 
 static u32 setChannel(const u16 channel)
 {

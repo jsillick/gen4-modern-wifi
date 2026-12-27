@@ -109,50 +109,41 @@ static void beforeStep(const DsRadioStep step)
 	sleepMs(200);
 }
 
-// Our normal Wi-Fi code starts the firmware of the Atheros chip. It never gets as far as connecting to something.
-static u32 noPacket(void *packet)
-{
-	(void)packet;
-	return 0;
-}
-
-static void ignorePacket(const void *packet, u32 size)
-{
-	(void)packet;
-	(void)size;
-}
-
+// Our normal Wi-Fi code starts the firmware of the Atheros chip.
 static const GbaApi *g_wifi = NULL;
+static u32 g_flags;
+
+static u32 getFlags(void)
+{
+	return g_flags;
+}
 
 static void prepare(const u32 way)
 {
+	static const DswNetwork noNetworks[DSW_MAX_NETWORKS];
 	if(g_wifi == NULL)
 	{
-		static DswNetwork networks[DSW_MAX_NETWORKS]; // One that doesn't exist. It needs one to start.
-		networks[0].ssid[0]  = '?';
-		networks[0].ssidSize = 1;
-		GbaHost host = {.ioBase = IO_COMMON_BASE, .getTicks = ticks, .ticksPerMs = TICKS_PER_MS, .networks = networks,
-		                .firmware = __data__.firmware, .firmwareSize = __data__.firmwareSize,
-		                .peerSend = noPacket, .peerReceive = ignorePacket};
+		GbaHost host = {.ioBase = IO_COMMON_BASE, .getTicks = ticks, .ticksPerMs = TICKS_PER_MS, .networks = noNetworks,
+		                .firmware = __data__.firmware, .firmwareSize = __data__.firmwareSize, .dsRadioFlags = getFlags};
 		for(u32 i = 0; i < 16; i++) host.random[i] = __data__.random[i];
 		g_wifi = ((GbaStartFunc)(uintptr_t)g_wifiCode)(&host);
 	}
+	g_flags = (way <= 1 ? WIFI_DS_RADIO_SLEEP | WIFI_DS_RADIO_EXIT : (way == 2 ? WIFI_DS_RADIO_SLEEP : 0));
 
 	const GbaState *const s = g_wifi->state;
-	const u32 start = getMs();
-	while(s->failures == 0 && !s->stopped && getMs() - start < 15000)
-	{
-		if(s->step == WIFI_STEP_SCAN || (way == 0 && s->step >= WIFI_STEP_SERVICES)) break;
-		g_wifi->run(1000);
-	}
+	const u32 start = getMs(), ready = s->dsRadioReady, failures = s->failures;
+	while(s->dsRadioReady == ready && s->failures == failures && !s->stopped && getMs() - start < 15000) g_wifi->run(1000);
 
 	line(7);
-	text("Atheros: step ");
-	dec(s->step);
-	text("  error ");
+	text("Atheros: ready ");
+	dec(s->dsRadioReady);
+	text("  failed ");
+	dec(s->failures);
+	text(" (");
 	dec(s->error);
 	text(" in ");
 	dec(s->errorStep);
+	text(")");
 }
 
 static void showRegisters(const u32 num)

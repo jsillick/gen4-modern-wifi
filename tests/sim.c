@@ -20,7 +20,8 @@ uintptr_t g_ioBase; const u8 *g_firmware; u32 g_firmwareSize;
 static u32 udpGot, udpSize; static u16 udpPort; static u8 udpData[64];
 void udpReceived(const u16 port, const u8 *const data, const u32 size) { udpGot++; udpPort = port; udpSize = size; memcpy(udpData, data, size < 64 ? size : 64); }
 #endif
-u32 wifiVariant(void) { return 0; }
+static u32 g_variant;
+u32 wifiVariant(void) { return g_variant; }
 static unsigned g_polls;
 static bool simBlocking = false;
 void coBlock(const bool block) { simBlocking = block; }
@@ -118,8 +119,10 @@ static u32 credits;
 static bool ramFw = true, func1Off; static u32 uploads, ramBootFails;
 
 static void bmiReply(const void *d, u32 s) { if(bmiOutPos == bmiOutSize) bmiOutPos = bmiOutSize = 0; memcpy(&bmiOut[bmiOutSize], d, s); bmiOutSize += s; }
+static u32 socSleep, socScratch; static bool hostLeft; static u32 intsOff;
 static u32 diagRead(u32 a)
 {
+	if(a == 0x40C4) return socSleep;
 	if(a == 0x40EC) return 0x0D000001;
 	if(a == 0x40C0) return socCause;
 	if(a >= 0x520000 && a < 0x520100) return hostInterest[(a - 0x520000) / 4];
@@ -131,6 +134,8 @@ static void diagWrite(u32 a, u32 v)
 {
 	if(a == 0x4000 && v == 0x100) { socCause = 2; running = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); }
 	else if(a == appHost && running) appVersion = v;
+	else if(a == 0x40C4 && running) socSleep = v;
+	else if(a == 0x180C0 && running) socScratch = v;
 	else FAIL("diag write %X=%X", a, v);
 }
 static void frame(u8 ep, const void *d, u32 s)
@@ -203,8 +208,10 @@ static bool arpAnswers; static u32 questions;
 static const u8 PEER_MAC[6] = {2, 0, 0, 0, 0, 77}, PEER_IP[4] = {192, 168, 1, 78};
 static u32 peerBroadcasts = 0, peerDirect = 0;
 #endif
+static u32 g_wantVersion = 3;
 static void fromHost(const u8 *f)
 {
+	if(hostLeft) FAIL("used after exit");
 	const u8 ep = f[0], *const d = f + 6; const u32 s = f[2] | f[3]<<8; u16 id; memcpy(&id, d, 2);
 	// Like the real one: Returned when half of them are used, even without anything to say.
 	if((f[1] & 1) && ++credits >= 4) frame(1, NULL, 0);
@@ -217,7 +224,7 @@ static void fromHost(const u8 *f)
 	}
 	if(ep == 1)
 	{
-		if(id != 0x2E && id != 0x47 && appVersion != 3) FAIL("version not set before %X", id);
+		if(id != 0x2E && id != 0x47 && appVersion != g_wantVersion) FAIL("version not set before %X", id);
 		static u16 channel; static u8 filter;
 		switch(id)
 		{
@@ -260,6 +267,7 @@ static void fromHost(const u8 *f)
 			}
 			case 0x03: disconnects++; { const u8 r[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 3}; event(0x1003, r, 9); } break;
 			case 0x04: case 0x05: case 0x08: case 0x0D: case 0x12: case 0x2E: case 0x3D: case 0x41: case 0x47: break;
+			case 0x49: if(s != 2 || appVersion != 2) FAIL("exit"); hostLeft = true; event(0x1005, MAC, 6); break;
 			default: FAIL("command %X", id);
 		}
 		return;
@@ -376,6 +384,7 @@ static void wr(u32 a, u8 v)
 	else if(a >= 0x47C && a < 0x480) { winRead[a - 0x47C] = v; if(a == 0x47C) { u32 x; memcpy(&x, winRead, 4); x = diagRead(x); memcpy(winData, &x, 4); } }
 	else if(a == 0xFF && !running) { bmiIn[bmiSize++] = v; if(bmiSize >= 4) bmi(); }
 	else if(a >= 0x800 && a < 0x1000 && running) { static u32 first = 0; if(first == 0) first = a; tx[a] = v; if(a == 0xFFF) { if(first % 128) FAIL("tx start %X", first); const u32 f = first; first = 0; fromHost(&tx[f]); } }
+	else if(a >= 0x418 && a < 0x41C && v == 0 && hostLeft) intsOff++;
 	else FAIL("write %X", a);
 }
 static bool noBlockWrites; // A chip that only takes bytes.
@@ -534,6 +543,21 @@ int main(int argc, char **argv)
 #endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
 #ifdef __ARM11__
+	if(strcmp(mode, "ds_radio") == 0)
+	{
+		// The chip stays on for the radio of the DS, also when it's started again.
+		g_variant = g_wantVersion = 2;
+		for(u32 i = 1; i <= 2; i++)
+		{
+			hostLeft = false; intsOff = 0; socSleep = 3; socScratch = 0xFF;
+			CHECK(wifiPrepareDsRadio(WIFI_DS_RADIO_SLEEP | WIFI_DS_RADIO_EXIT) == 0);
+			CHECK(uploads == i && hostLeft && intsOff == 4 && qHead == qTail && socSleep == 2 && socScratch == scratch);
+			CHECK(*(vu16*)(g_ioBase + 0x47014) == 0 && *(vu8*)(g_ioBase + 0x40180) == 1 && *(vu16*)(g_ioBase + 0x47028) == 1);
+		}
+		hostLeft = false; g_firmwareSize = 0;
+		CHECK(wifiPrepareDsRadio(3) == AR6K_ERR_FW_FILE && *(vu16*)(g_ioBase + 0x47028) == 0);
+		printf("OK\n"); return 0;
+	}
 	if(strcmp(mode, "peer") == 0) { testPeer(); printf("OK\n"); return 0; }
 #else
 	// Only the firmware in the chip gets started, also for later starts. The same in DSi mode and in DS mode (_ds), where
