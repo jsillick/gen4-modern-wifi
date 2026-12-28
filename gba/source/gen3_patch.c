@@ -73,7 +73,7 @@ static bool isPush(uint8_t *rom, uint32_t offset)
     return (*at(rom, offset) & 0xFF00) == 0xB500;
 }
 
-bool g3Patch(uint8_t *rom, uint32_t room, bool windows)
+bool g3Patch(uint8_t *rom, uint32_t room)
 {
     const uint32_t offset = G3_CLIENT_ADDR - 0x08000000;
     if(room < offset + sizeof(gen3_client_bin)) return false;
@@ -98,8 +98,6 @@ bool g3Patch(uint8_t *rom, uint32_t room, bool windows)
     // The Cable Club shows an error if this returns 1 on the master, which it does without a cable. With 2 players it's the
     // same as the player number.
     writeJump(rom, game->getSioMultiSI, header->getMultiplayerId | 1);
-    // It starts the transfers and checks for the interrupts. The games call it at the start of the vertical blank.
-    if(windows) writeJump(rom, game->linkVSync, header->radioWindow | 1);
-    else        *at(rom, game->linkVSync) = 0x4770; // bx lr
+    *at(rom, game->linkVSync) = 0x4770; // bx lr. It starts the transfers and checks for the interrupts.
     return true;
 }

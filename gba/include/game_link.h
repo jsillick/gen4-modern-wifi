@@ -38,18 +38,11 @@ void linkFrame(void (*thread)(void *), void *stackTop);
 void linkThreadStart(void *arg); // The argument of the thread.
 void linkPoll(void);      // Returns after a short time.
 void linkWait(s64 ns);
-// Waits until the game has stopped its processor for the radio of the DS. Only for patched games without remote input.
-void linkWaitWindow(void);
 
 // For GbaHost. The packets go to the same program on another console.
 u32 linkSendPacket(void *packet);
 void linkReceivePacket(const void *packet, u32 size);
-void linkSetResendMs(u32 ms); // How long to wait before a lost packet is sent again.
 
 // Changes the game if it's a known one. Must be called after it was loaded and before it starts.
 void linkPatchGame(void);
 bool linkIsPatched(void);
-
-#ifdef DS_RADIO_TEST
-u32 linkLastWindow(void); // When the last one started, in ticks.
-#endif

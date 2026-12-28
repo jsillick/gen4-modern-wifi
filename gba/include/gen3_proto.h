@@ -32,10 +32,6 @@
 //   Both: 0-7: data, 8: strobe, 9: link
 // The game starts with G3_ENTER and the ARM11 answers with G3_ENTERED. Then for each byte the game flips the strobe and
 // the ARM11 answers with its own byte. The game sends a whole G3Request and then reads a G3Reply.
-//
-// Radio window: If the ARM11 uses the radio of the DS while the GBA's processor runs, the game crashes after a few
-// accesses. So the game stops its processor at the start of each vertical blank and shows G3_WINDOW in KEYCNT meanwhile.
-// This can happen in the middle of an exchange, which continues afterwards.
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -45,9 +41,6 @@
 #define G3_LINK       (0x200u)
 #define G3_ENTER      (0x2C3u)
 #define G3_ENTERED    (0x23Cu)
-
-#define G3_WINDOW     (0x15Au) // Has no G3_LINK.
-#define G3_WINDOW_US  (1000u)
 
 #define G3_WORDS      (8u)
 #define G3_PLAYERS    (2u)

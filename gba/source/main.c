@@ -41,8 +41,6 @@
 #include "game_link.h"
 #include "gba_host.h"
 #include "gba_wifi.h"
-#include "wifi_code.h"
-#include "radio_link.h"
 
 #define RUN_US           (10000u)
 #define UPDATE_NS        (1000000ll)
@@ -63,23 +61,17 @@ extern const vu32 g_remoteInput; // Filled in by Luma. See start.s
 extern const GbwData __data__;   // Same.
 extern const u8 g_wifiCode[];    // See wifi.s
 
-#ifdef DS_RADIO_TEST
-void radioTestMain(void *arg); // See gba/radio/test.c
-vu32 g_testFrames = 0;
-#endif
-
 static u32 getTicks(void)
 {
     linkPoll(); // The Wi-Fi code calls this all the time while it waits.
     return (u32)svcGetSystemTick();
 }
 
-const GbaApi *startWifiCode(bool dsRadio)
+static const GbaApi *startWifiCode(void)
 {
     GbaHost host = {.ioBase = IO_COMMON_BASE, .getTicks = getTicks, .ticksPerMs = TICKS_PER_MS,
                     .networks = __data__.networks, .firmware = __data__.firmware, .firmwareSize = __data__.firmwareSize,
-                    .peerSend = linkSendPacket, .peerReceive = linkReceivePacket,
-                    .dsRadio = dsRadio};
+                    .peerSend = linkSendPacket, .peerReceive = linkReceivePacket};
     for(u32 i = 0; i < 16; i++) host.random[i] = __data__.random[i];
 
     const GbaStartFunc start = (GbaStartFunc)(uintptr_t)g_wifiCode;
@@ -121,10 +113,7 @@ static void showFailed(u32 error)
 static void threadMain(void *arg)
 {
     linkThreadStart(arg);
-    // Remote input needs a network. Without it the consoles talk directly to each other.
-    if(g_remoteInput == 0) radioLinkMain();
-
-    const GbaApi *api = startWifiCode(false);
+    const GbaApi *api = startWifiCode();
     const GbaState *s = api->state;
     bool connected = false, failed = false;
     u32 failures = 0, home = 0, power = 0;
@@ -165,12 +154,6 @@ static void threadMain(void *arg)
 // Returns the pressed buttons for the GBA.
 u32 agbInputGetPressed(void)
 {
-#ifdef DS_RADIO_TEST
-    g_testFrames++;
-    linkFrame(radioTestMain, threadStack + sizeof(threadStack));
-    return 0;
-#endif
-
     // Other games don't need Wi-Fi without remote input.
     if(g_remoteInput != 0 || linkIsPatched()) linkFrame(threadMain, threadStack + sizeof(threadStack));
 

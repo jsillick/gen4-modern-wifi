@@ -28,7 +28,7 @@ SECTIONS
 
     /* GbwData, see include/gba_wifi.h. The firmware for the Wi-Fi chip can have up to 32 KB. */
     __data__ = .;
-    ASSERT(__data__ + 0x8400 <= __run_limit__, "Error: Not enough space in AXIWRAM!")
+    ASSERT(__data__ + 0x8200 <= __run_limit__, "Error: Not enough space in AXIWRAM!")
 
     /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) }
 }

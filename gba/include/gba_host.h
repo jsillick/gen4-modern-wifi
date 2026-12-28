@@ -25,10 +25,6 @@ typedef struct
 	// Packets for the same program on another console in the network. run() calls these.
 	uint32_t (*peerSend)(void *packet);                      // Fills in up to GBA_MAX_PEER_PACKET bytes, returns the size or 0.
 	void (*peerReceive)(const void *packet, uint32_t size);  // The packet is aligned to 4 bytes.
-
-	// 0: Normal Wi-Fi. 1: Only prepares the chip for the radio of the DS, see wifiPrepareDsRadio(). If run() is called again
-	// after that, it starts over.
-	uint32_t dsRadio;
 } GbaHost;
 
 typedef struct
@@ -38,7 +34,6 @@ typedef struct
 	volatile uint32_t failures;   // Failed tries to connect and lost connections.
 	volatile uint32_t error;      // Last error and the step (see WifiStep) it happened in.
 	volatile uint32_t errorStep;
-	volatile uint32_t dsRadioReady; // How often the chip was ready for the radio of the DS.
 	volatile uint32_t pressed;    // Bits 0-11: A, B, Select, Start, right, left, up, down, R, L, X, Y.
 	volatile uint32_t home;       // How often these were pressed.
 	volatile uint32_t power;

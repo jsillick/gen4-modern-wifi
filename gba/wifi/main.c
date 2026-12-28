@@ -111,7 +111,7 @@ u32 PRNG_GetRand1(void)
 
 u32 wifiVariant(void)
 {
-	return (g_host.dsRadio != 0 ? 2 : 0); // Also the values of the 3DS system. We always upload the same firmware.
+	return 0; // We always upload the same firmware.
 }
 
 static void __attribute__((noreturn)) stop(void)
@@ -141,33 +141,16 @@ void udpReceived(const u16 port, const u8 *const data, const u32 size)
 	}
 }
 
-static void __attribute__((noreturn)) prepareDsRadio(void)
-{
-	while(true)
-	{
-		const u32 res = wifiPrepareDsRadio();
-		if(res != 0)
-		{
-			g_state.error     = res;
-			g_state.errorStep = wifiGetStatus()->step;
-			g_state.failures++;
-		}
-		else g_state.dsRadioReady++;
-		coYield();
-	}
-}
-
 static void coMain(void)
 {
 	u32 res = 0;
-	if(g_shared.networks[0].ssidSize == 0 && g_host.dsRadio == 0) res = GBA_ERR_NO_CONFIG;
+	if(g_shared.networks[0].ssidSize == 0) res = GBA_ERR_NO_CONFIG;
 	else if(g_firmwareSize == 0) res = GBA_ERR_NO_FIRMWARE;
 	if(res != 0)
 	{
 		g_state.error = res;
 		stop(); // Trying again doesn't help.
 	}
-	if(g_host.dsRadio != 0) prepareDsRadio();
 
 	while(true)
 	{

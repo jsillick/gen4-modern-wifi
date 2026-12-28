@@ -33,7 +33,6 @@ FRESULT f_read(FIL *fp, void *buf, UINT size, UINT *read)
 }
 static u32 firmwareSize = 0x7FFD;
 u32 readWifiNetworks(DswNetwork networks[DSW_MAX_NETWORKS]) { memset(networks, 0, DSW_MAX_NETWORKS * sizeof(DswNetwork)); networks[0].ssidSize = 4; return 1; }
-void readWifiCalibration(u8 out[GBW_CALIBRATION_SIZE]) { assert(((uintptr_t)out & 3) == 0); memset(out, 0xCA, GBW_CALIBRATION_SIZE); }
 u32 readWifiFirmware(void *out, u32 maxSize) { assert(((uintptr_t)out & 3) == 0 && maxSize == 0x8000); memset(out, 0x5A, firmwareSize); return firmwareSize; }
 u8 *memsearch(u8 *start, const void *pattern, u32 size, u32 patternSize)
 {
@@ -103,7 +102,7 @@ int main(int argc, char **argv)
 		const GbwHeader *const h = (GbwHeader*)(code + 0x30000);
 		assert(memcmp(code + 0x30000 + sizeof(*h), fileData + sizeof(*h), fileSize - sizeof(*h)) == 0);
 		const GbwData *const d = (GbwData*)(code + 0x30000 + fileSize);
-		assert(d->random[0] != d->random[1] && d->networks[0].ssidSize == 4 && d->calibration[0x1FF] == 0xCA && d->firmwareSize == firmwareSize);
+		assert(d->random[0] != d->random[1] && d->networks[0].ssidSize == 4 && d->firmwareSize == firmwareSize);
 		for(u32 j = 0; j < firmwareSize; j++) assert(d->firmware[j] == 0x5A);
 		for(const u8 *p = d->firmware + firmwareSize; p < image + size; p++) assert(*p == 0);
 		assert(h->endAddr % 4 == 0 && h->endAddr <= oldEnd && h->endAddr - h->dataAddr >= sizeof(GbwData) + firmwareSize && h->endAddr - h->runAddr <= codeSize - 0x30000);

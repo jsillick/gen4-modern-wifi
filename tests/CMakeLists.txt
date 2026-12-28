@@ -109,13 +109,12 @@ add_test(NAME wifi_arm7_single_blocks COMMAND sim single) # Falls back to writin
 foreach(security wpa1 wpa1_aes wpa2_tkip mixed)
 	add_test(NAME wifi_arm7_${security} COMMAND sim ${security})
 endforeach()
-foreach(mode wpa2 wpa1 wpa1_aes wpa2_tkip mixed peer ds_radio)
+foreach(mode wpa2 wpa1 wpa1_aes wpa2_tkip mixed peer)
 	add_test(NAME wifi_gba_${mode} COMMAND sim_arm11 ${mode})
 endforeach()
 add_test(NAME gba_host COMMAND gba_host_test)
 add_test(NAME gba_host_no_networks COMMAND gba_host_test config)
 add_test(NAME gba_host_no_firmware COMMAND gba_host_test fw)
-add_test(NAME gba_host_ds_radio COMMAND gba_host_test ds_radio)
 add_test(NAME gba_tunnel COMMAND gba_tunnel_test)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
 add_test(NAME reconnect_arm7_no_networks COMMAND arm7_test config)
@@ -173,7 +172,7 @@ if(LUMA_DIR)
 	extract(settings.inc "${ARM9}/wifi_settings.c" --defines "(?!REG_)[A-Z_0-9]+ " --replace REG_CFG11_SPI regCfg
 		--replace REG_NSPI_CNT regCnt --replace REG_NSPI_CS regCs --replace REG_NSPI_BLKLEN regBlklen --replace REG_NSPI_FIFO regFifo
 		--replace REG_NSPI_STAT regStat "static bool waitTransfer" "static bool waitFifo" "static bool readFlash" "static u16 crc16"
-		"static u16 get16" "u32 readWifiNetworks" "void readWifiCalibration")
+		"static u16 get16" "u32 readWifiNetworks")
 	add_test_program(settings_test settings_test.cpp "${INC}/settings.inc")
 	extract(agb_wifi.inc "${ARM9}/agb_wifi.c" --all --replace "(*(vu32 *)0x10011000)" "((u32)rand())")
 	add_test_program(agb_patch_test agb_patch_test.c "${INC}/agb_wifi.inc")

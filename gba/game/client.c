@@ -30,15 +30,6 @@
 #define REG_KEYINPUT  (*(volatile uint16_t*)0x4000130)
 #define REG_KEYCNT    (*(volatile uint16_t*)0x4000132)
 #define REG_VCOUNT    (*(volatile uint16_t*)0x4000006)
-#define REG_TM3_COUNT (*(volatile uint16_t*)0x400010C)
-#define REG_TM3_CNT   (*(volatile uint16_t*)0x400010E)
-#define REG_IE        (*(volatile uint16_t*)0x4000200)
-#define REG_IF        (*(volatile uint16_t*)0x4000202)
-#define REG_IME       (*(volatile uint16_t*)0x4000208)
-
-#define IRQ_TM3       (0x40u)
-#define TM3_START     (0xC1u) // Counts every 64 cycles, with interrupt.
-#define TM3_TICKS     (G3_WINDOW_US * 16777u / 64000u)
 
 #define TIMEOUT_LINES (228u * 6) // For one byte, in lines of the display. About 100 ms.
 #define TRIES         (4u)
@@ -229,25 +220,6 @@ uint32_t linkMain1(uint8_t *const advance, uint16_t *const sendCmd, uint16_t *co
 	status |= (uint32_t)l->receivedNothing<<8 | (uint32_t)l->field_F<<9;
 	status |= (uint32_t)l->hardwareError<<12 | (uint32_t)l->queueFull<<14;
 	return status;
-}
-
-// Called in the interrupt handler. The games only use timer 3 for the cable, so it's free.
-void radioWindow(void)
-{
-	const uint16_t ime = REG_IME, ie = REG_IE, keycnt = REG_KEYCNT;
-	REG_IME       = 0; // It still wakes up.
-	REG_TM3_CNT   = 0;
-	REG_TM3_COUNT = 0x10000u - TM3_TICKS;
-	REG_IF        = IRQ_TM3;
-	REG_IE        = IRQ_TM3;
-	REG_TM3_CNT   = TM3_START;
-	REG_KEYCNT    = G3_WINDOW;
-	do __asm__ volatile("swi 2" : : : "r0", "r1", "r2", "r3", "memory"); while((REG_IF & IRQ_TM3) == 0); // Halt.
-	REG_KEYCNT    = keycnt;
-	REG_TM3_CNT   = 0;
-	REG_IF        = IRQ_TM3;
-	REG_IE        = ie;
-	REG_IME       = ime;
 }
 
 uint32_t getMultiplayerId(void)

@@ -13,11 +13,11 @@ static uint16_t g_log[2][40000][16];
 static uint32_t g_logs[2], g_sent[2], g_back[2];
 #define CHECK(c) do{ if(!(c)){ printf("FAILED line %d seed %u: %s\n", __LINE__, seed, #c); exit(1); } }while(0)
 
-static int run(const uint32_t seed, const uint32_t loss, const uint32_t delay, const uint32_t jitter, const uint32_t resendMs)
+static int run(const uint32_t seed, const uint32_t loss, const uint32_t delay, const uint32_t jitter)
 {
 	srand(seed);
 	memset(g_num, 0, sizeof(g_num)); memset(g_logs, 0, sizeof(g_logs)); memset(g_sent, 0, sizeof(g_sent)); memset(g_back, 0, sizeof(g_back));
-	for(int i = 0; i < 2; i++) { g3Init(&t[i], rand(), rand()); t[i].resendMs = resendMs; }
+	for(int i = 0; i < 2; i++) g3Init(&t[i], rand(), rand());
 	uint32_t next[2] = {0, 7}, maxWaiting = 0, busy[2] = {0, 0}, start = 0;
 	bool connected[2] = {false, false};
 	uint8_t seq = 0;
@@ -102,6 +102,6 @@ static int run(const uint32_t seed, const uint32_t loss, const uint32_t delay, c
 
 int main(void)
 {
-	for(uint32_t s = 1; s <= 3; s++) { run(s, 0, 2, 0, 16); run(s + 10, 5, 5, 30, 16); run(s + 20, 30, 20, 60, 16); run(s + 30, 10, 100, 100, 16); run(s + 40, 30, 1, 3, 6); run(s + 50, 60, 1, 10, 6); } // The last 2 are like the radio of the DS.
+	for(uint32_t s = 1; s <= 3; s++) { run(s, 0, 2, 0); run(s + 10, 5, 5, 30); run(s + 20, 30, 20, 60); run(s + 30, 10, 100, 100); }
 	return 0;
 }

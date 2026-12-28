@@ -6,7 +6,6 @@
 
 typedef uint32_t (*LinkMain1)(uint8_t *advance, uint16_t *sendCmd, uint16_t *recvCmds);
 #define LINK_MAIN1  ((LinkMain1)(0x0800B638 | 1))
-#define LINK_VSYNC  ((void (*)(void))(0x0800B9B8 | 1))
 #define GET_ID      ((uint32_t (*)(void))(0x0800A468 | 1))
 #define LINK        ((volatile uint8_t*)0x03003170)
 #define COMMANDS    (600u)
@@ -30,7 +29,6 @@ int main(void)
 	{
 		while(*(volatile uint16_t*)0x4000006 >= 160);
 		while(*(volatile uint16_t*)0x4000006 < 160);
-		LINK_VSYNC();
 		RESULT->buttons = ~*(volatile uint16_t*)0x4000130 & 0x3FF;
 
 		const uint32_t status = LINK_MAIN1(&advance, send, receive[0]);
