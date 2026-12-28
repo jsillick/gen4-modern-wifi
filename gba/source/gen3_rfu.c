@@ -372,7 +372,8 @@ uint32_t rfuEvent(G3Rfu *const r, uint32_t *const word, uint32_t *const num)
 	}
 	else if(r->state == RFU_ST_CHILD)
 	{
-		if(r->queueOut != r->queueIn) event = EV_DATA;
+		// The game answers all data, so it has to wait until there is space for the answer.
+		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND) event = EV_DATA;
 		else if(r->timeoutMs != 0 && waited >= r->timeoutMs) event = EV_TIMEOUT;
 	}
 	else

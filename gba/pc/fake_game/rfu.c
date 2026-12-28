@@ -7,6 +7,7 @@
 
 #define START_COMMAND ((uint32_t (*)(void))(0x082E3428 | 1))
 #define CHECK_ID      ((uint32_t (*)(uint32_t))(0x082E6D6C | 1))
+#define GET_ID        ((uint32_t (*)(void))(0x0800A468 | 1))
 #define FRAMES        (600u)
 
 typedef struct
@@ -29,6 +30,7 @@ typedef struct
 {
 	volatile uint32_t role; // Written by emulator_test.c. 1: parent, 2: child.
 	volatile uint32_t step, sent, received, errors, event, id, frames;
+	volatile uint32_t wireless; // gWirelessCommType, for GetMultiplayerId(). See below.
 	uint32_t tx[29], rx[29];
 	Status status;
 } Data;
@@ -112,6 +114,9 @@ int main(void)
 	while(DATA->role == 0) waitFrame();
 
 	const bool parent = DATA->role == 1;
+	if(GET_ID() != 0) DATA->errors |= 32; // The cable isn't connected.
+	DATA->wireless = 1;
+	if(GET_ID() != 7) DATA->errors |= 32;
 	if(CHECK_ID(1) != 0x8001) DATA->errors |= 8;
 	command(0x10, 0, 0);
 	command(0x17, (const uint32_t[1]){0x003C0420}, 1);
@@ -160,7 +165,10 @@ int main(void)
 // Replaced by g3Patch().
 __asm__(".section .slot1, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
         ".section .slot2, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
-        ".section .slot3, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
+        // GetMultiplayerId() like in the games. The number of the adapter is always 7 here.
+        ".section .slot3, \"ax\"\n.thumb\npush {lr}\nldr r0, 2f\nldrb r0, [r0]\ncmp r0, #1\nbeq 1f\n"
+        "ldr r0, 3f\nldr r0, [r0]\nlsl r0, r0, #26\nlsr r0, r0, #30\nb 4f\n"
+        ".align 2\n2: .word 0x02000000 + 32\n3: .word 0x04000128\n1: mov r0, #7\n4: pop {r1}\nbx r1\n"
         ".section .slot4, \"ax\"\n.thumb\n.global timer\n.thumb_func\ntimer:\npush {lr}\nb .\n.space 32\n"
         ".section .slot5, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
         ".section .slot6, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n");

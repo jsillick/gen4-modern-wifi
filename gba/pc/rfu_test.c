@@ -27,6 +27,14 @@ static Console g_con[MAX_CONSOLES];
 static Flying g_net[4096];
 static uint32_t g_flying, g_now, g_seed, g_cur, g_retries;
 
+// The same numbers on all systems, unlike rand().
+static uint32_t g_random;
+static int next(void)
+{
+	g_random = g_random * 1664525u + 1013904223u;
+	return (int)(g_random>>8);
+}
+
 static uint32_t* swap(Console *const c, const uint32_t cmd, const uint32_t *const words, const uint32_t num, uint32_t *const result, uint32_t *const replyNum)
 {
 	// Through the mailbox, sometimes again as if the game has not understood it.
@@ -35,9 +43,9 @@ static uint32_t* swap(Console *const c, const uint32_t cmd, const uint32_t *cons
 	if(num != 0) memcpy(&req[3], words, num * 4);
 	const uint32_t size = RFU_REQUEST_SIZE(num);
 	req[size - 1] = g3Sum(req, size - 1);
-	for(int tries = rand() % 10 == 0 ? 2 : 1; tries > 0; tries--)
+	for(int tries = next() % 10 == 0 ? 2 : 1; tries > 0; tries--)
 	{
-		if(rand() % 20 == 0)
+		if(next() % 20 == 0)
 		{
 			// A damaged one before it.
 			for(uint32_t i = 0; i < size; i++) rfuByte(&c->rfu, i, req[i] ^ (i == 1 ? 4 : 0));
@@ -200,10 +208,10 @@ static void event(Console *const c, const uint32_t i, const uint32_t children)
 static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t loss, const uint32_t delay, const uint32_t jitter)
 {
 	g_seed = seed;
-	srand(seed);
+	g_random = seed;
 	g_flying = g_now = g_retries = 0;
 	memset(g_con, 0, sizeof(g_con));
-	for(uint32_t i = 0; i < consoles; i++) rfuInit(&g_con[i].rfu, rand(), rand());
+	for(uint32_t i = 0; i < consoles; i++) rfuInit(&g_con[i].rfu, next(), next());
 	for(g_now = 1; g_now < 600000; g_now++)
 	{
 		for(uint32_t i = 0; i < consoles; i++)
@@ -215,9 +223,9 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 			CHECK(size == 0 || size == sizeof(p));
 			for(uint32_t to = 0; to < consoles && size != 0; to++)
 			{
-				if(to == i || (uint32_t)(rand() % 100) < loss) continue;
-				for(int copies = rand() % 20 == 0 ? 2 : 1; copies > 0 && g_flying < 4096; copies--)
-					g_net[g_flying++] = (Flying){g_now + delay + (jitter ? rand() % jitter : 0), to, p};
+				if(to == i || (uint32_t)(next() % 100) < loss) continue;
+				for(int copies = next() % 20 == 0 ? 2 : 1; copies > 0 && g_flying < 4096; copies--)
+					g_net[g_flying++] = (Flying){g_now + delay + (jitter ? next() % jitter : 0), to, p};
 			}
 		}
 		for(uint32_t j = 0; j < g_flying;)
@@ -236,7 +244,7 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 			if(c->slave) event(c, i, consoles - 1);
 			if(g_now >= c->next)
 			{
-				c->next = g_now + 16 + (rand() % 3 != 0) + (rand() % 500 == 0 ? 300 : 0);
+				c->next = g_now + 16 + (next() % 3 != 0) + (next() % 500 == 0 ? 300 : 0);
 				if(i == 0) parentFrame(c, consoles - 1);
 				else       childFrame(c, i);
 			}
@@ -257,7 +265,7 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 	{
 		RfuPacket p;
 		gone = true;
-		if(rfuSend(&g_con[0].rfu, g_now, &p) != 0 && (uint32_t)(rand() % 100) >= loss)
+		if(rfuSend(&g_con[0].rfu, g_now, &p) != 0 && (uint32_t)(next() % 100) >= loss)
 			for(uint32_t i = 1; i < consoles; i++) rfuReceive(&g_con[i].rfu, g_now, &p, sizeof(p));
 		for(uint32_t i = 1; i < consoles; i++)
 		{
@@ -274,8 +282,9 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 	return time;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	const uint32_t seeds = argc > 1 ? (uint32_t)atoi(argv[1]) : 5;
 	static const struct { uint32_t consoles, loss, delay, jitter; } tests[] =
 	{
 		{2, 0, 0, 0}, {2, 0, 3, 3}, {2, 10, 5, 10}, {2, 30, 5, 20}, {2, 50, 20, 40}, {3, 0, 5, 5}, {3, 20, 5, 10}, {5, 10, 5, 10}
@@ -283,13 +292,13 @@ int main(void)
 	for(uint32_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++)
 	{
 		uint32_t sum = 0, retries = 0;
-		for(uint32_t seed = 0; seed < 5; seed++)
+		for(uint32_t seed = 0; seed < seeds; seed++)
 		{
 			sum += run(seed, tests[i].consoles, tests[i].loss, tests[i].delay, tests[i].jitter);
 			retries += g_retries;
 		}
 		printf("%u consoles, loss %u%%, delay %u-%u ms: %u ms per frame, %u longer waits\n", tests[i].consoles, tests[i].loss, tests[i].delay,
-		       tests[i].delay + tests[i].jitter, sum / 5 / FRAMES, retries);
+		       tests[i].delay + tests[i].jitter, sum / seeds / FRAMES, retries);
 	}
 	printf("OK\n");
 	return 0;

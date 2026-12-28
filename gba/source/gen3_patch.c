@@ -81,6 +81,21 @@ static bool isPush(uint8_t *rom, uint32_t offset)
 // The interrupt handler for the timer is always at the same distance from STWI_start_Command().
 #define RFU_TIMER_OFFSET  (0x214u)
 
+// GetMultiplayerId() of the games with wireless features. It must keep asking the library for the Wireless Adapter while
+// that is in use, so only the part for the cable is changed.
+static bool patchPlayerNumber(uint8_t *rom, uint32_t offset, uint32_t id)
+{
+    uint16_t *code = at(rom, offset);
+    if(!isPush(rom, offset) || code[6] != 0x6800 || code[7] != 0x0680 || code[8] != 0x0F80 || // The number from SIOCNT.
+       code[12] != 0x0128 || code[13] != 0x0400) return false;
+    code[6] = 0x7800; // ldrb r0, [r0]
+    code[7] = 0x46C0; // nop
+    code[8] = 0x46C0;
+    code[12] = (uint16_t)id;
+    code[13] = (uint16_t)(id>>16);
+    return true;
+}
+
 bool g3Patch(uint8_t *rom, uint32_t room)
 {
     const uint32_t offset = G3_CLIENT_ADDR - 0x08000000;
@@ -102,18 +117,18 @@ bool g3Patch(uint8_t *rom, uint32_t room)
     header->vars = game->vars;
 
     writeJump(rom, game->linkMain1, header->linkMain1 | 1);
-    writeJump(rom, game->getMultiplayerId, header->getMultiplayerId | 1);
     // The Cable Club shows an error if this returns 1 on the master, which it does without a cable. With 2 players it's the
     // same as the player number.
     writeJump(rom, game->getSioMultiSI, header->getMultiplayerId | 1);
     *at(rom, game->linkVSync) = 0x4770; // bx lr. It starts the transfers and checks for the interrupts.
 
     if(game->rfuStartCommand != 0 && isPush(rom, game->rfuStartCommand) && isPush(rom, game->rfuCheckId) &&
-       isPush(rom, game->rfuStartCommand - RFU_TIMER_OFFSET))
+       isPush(rom, game->rfuStartCommand - RFU_TIMER_OFFSET) && patchPlayerNumber(rom, game->getMultiplayerId, game->vars.id))
     {
         writeJump(rom, game->rfuStartCommand, header->rfuStartCommand | 1);
         writeJump(rom, game->rfuCheckId, header->rfuCheckId | 1);
         writeJump(rom, game->rfuStartCommand - RFU_TIMER_OFFSET, header->rfuTimer | 1);
     }
+    else writeJump(rom, game->getMultiplayerId, header->getMultiplayerId | 1);
     return true;
 }
