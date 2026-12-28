@@ -21,6 +21,7 @@ typedef struct
 	bool unfinished;
 	uint32_t seen;                 // Children.
 	uint8_t number;
+	uint32_t empty; // Only a size without data, sent or received.
 } Console;
 
 static Console g_con[MAX_CONSOLES];
@@ -139,6 +140,12 @@ static void parentFrame(Console *const c, const uint32_t children)
 	{
 		// One frame of the game is one exchange.
 		if(c->unfinished) command(c, 0x37, NULL, 0, &num);
+		else if(c->sent < FRAMES && c->sent / 20 != c->empty)
+		{
+			const uint32_t size = 1;
+			c->empty++;
+			command(c, 0x25, &size, 1, &num);
+		}
 		else if(c->sent < FRAMES) sendParent(c);
 		else c->step = 3;
 	}
@@ -196,6 +203,7 @@ static void event(Console *const c, const uint32_t i, const uint32_t children)
 		CHECK(ev == 0x28 || ev == 0x27);
 		const uint32_t *const w = command(c, 0x26, NULL, 0, &num);
 		if(w[0] == 0) { command(c, 0x27, NULL, 0, &num); return; }
+		if(w[0] == 1) { c->empty++; command(c, 0x27, NULL, 0, &num); return; }
 		CHECK(w[0] == 73 && w[1] == c->got[0]);
 		for(uint32_t j = 2; j < 19; j++) CHECK(w[j] == pattern(99, c->got[0], j));
 		c->got[0]++;
@@ -254,6 +262,8 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 	}
 	g_cur = 0;
 	CHECK(g_now < 600000);
+	for(g_cur = 1; g_cur < consoles; g_cur++) CHECK(g_con[g_cur].empty == g_con[0].empty && g_con[0].empty != 0);
+	g_cur = 0;
 	const uint32_t time = g_now;
 
 	// The parent leaves, the children hear about it and can start again.

@@ -165,8 +165,18 @@ static bool sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t
 	if(r->state == RFU_ST_PARENT)
 	{
 		uint32_t size = (num != 0 ? words[0] & 0x7Fu : 0);
-		if(size > room) size = room;
 		if(size == 0) return true;
+		if(room == 0)
+		{
+			// Only the size: With nothing to send the games do this regularly, so the children get an event and can send.
+			if(ackMask(r) != childMask(r)) return true; // The last data does the same and must arrive.
+			r->size    = 1;
+			r->data[0] = 0xFF;
+			r->seq++;
+			r->send = true;
+			return true;
+		}
+		if(size > room) size = room;
 		if(size > RFU_PARENT_DATA) size = RFU_PARENT_DATA;
 		// If the last one has not arrived everywhere yet, it's replaced. The games only do this while they don't need it.
 		r->size = size;
