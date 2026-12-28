@@ -4,8 +4,8 @@
 GBA mode (`../include/gba_wifi.h`). It has 3 parts:
 
 - `source/`: The main program. Shows messages on the bottom screen, presses buttons for remote input, and connects
-  the game with the other console (`game_link.c`, `gen3_tunnel.c`; `gen3_rfu.c` is the Wireless Adapter). `gen3_patch.c` changes the game after AgbBg has
-  loaded it.
+  the game with the other console (`game_link.c`, `gen3_tunnel.c` for the cable, `gen3_rfu.c` for the Wireless
+  Adapter). `gen3_patch.c` changes the game after AgbBg has loaded it.
 - `wifi/`: The Wi-Fi code, built from here and `../source/wifi`. It has its own stack and gets some time regularly.
 - `game/`: Code that is added to the game, for its own processor. It replaces `LinkMain1()`, `LinkVSync()`,
   `GetMultiplayerId()` and `GetSioMultiSI()`, and for the Wireless Adapter `STWI_start_Command()`, `STWI_intr_timer()` and

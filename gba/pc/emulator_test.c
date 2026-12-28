@@ -85,7 +85,18 @@ static void noLog(struct mLogger *l, int c, enum mLogLevel level, const char *f,
 	(void)l; (void)c; (void)level; (void)f; (void)a;
 }
 
-static bool load(Console *const c, const char *const path)
+static bool loadSave(Console *const c, const char *const path)
+{
+	static uint8_t save[2][0x20010];
+	uint8_t *const data = save[c - g_con];
+	FILE *const f = fopen(path, "rb");
+	if(f == NULL) return false;
+	const size_t size = fread(data, 1, sizeof(save[0]), f);
+	fclose(f);
+	return size != 0 && c->core->loadSave(c->core, VFileMemChunk(data, size));
+}
+
+static bool load(Console *const c, const char *const path, const char *const save)
 {
 	c->rom = malloc(ROM_SIZE);
 	memset(c->rom, 0xFF, ROM_SIZE);
@@ -108,6 +119,7 @@ static bool load(Console *const c, const char *const path)
 	mCoreInitConfig(c->core, NULL);
 	c->core->setVideoBuffer(c->core, c->video, 240);
 	if(!c->core->loadROM(c->core, vf)) return false;
+	if(save != NULL && !loadSave(c, save)) { printf("%s: Can't load it.\n", save); return false; }
 	c->core->reset(c->core);
 	c->gba = c->core->board;
 	c->cb.readKeys = readKeys;
@@ -187,17 +199,6 @@ static void runFrame(const uint32_t frame)
 		g_now++;
 		network();
 	}
-}
-
-static bool loadSave(Console *const c, const char *const path)
-{
-	static uint8_t save[2][0x20010];
-	uint8_t *const data = save[c - g_con];
-	FILE *const f = fopen(path, "rb");
-	if(f == NULL) return false;
-	const size_t size = fread(data, 1, sizeof(save[0]), f);
-	fclose(f);
-	return size != 0 && c->core->loadSave(c->core, VFileMemChunk(data, size));
 }
 
 static int runScript(const char *const path, const char *const shots)
@@ -288,10 +289,9 @@ int main(int argc, char **argv)
 	mLogSetDefaultLogger(&logger);
 	for(int i = 0; i < 2; i++)
 	{
-		if(!load(&g_con[i], argv[1 + i])) { printf("%s: Can't load it.\n", argv[1 + i]); return 2; }
+		if(!load(&g_con[i], argv[1 + i], argc > 7 + i ? argv[7 + i] : NULL)) { printf("%s: Can't load it.\n", argv[1 + i]); return 2; }
 		g3Init(&g_con[i].tunnel, 1000 - i, 5 + i); // The second one is the master.
 		rfuInit(&g_con[i].tunnel.rfu, 1000 - i, 0x12340005u + i * 0x10001u);
-		if(argc > 7 + i && !loadSave(&g_con[i], argv[7 + i])) { printf("%s: Can't load it.\n", argv[7 + i]); return 2; }
 	}
 	if(memcmp(g_con[0].title, "FAKE RFU", 8) == 0) return runFakeRfu();
 	if(argc > 6) return runScript(argv[6], shots);
