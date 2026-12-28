@@ -1,0 +1,159 @@
+/*
+ *   This file is part of Luma3DS
+ *   Copyright (C) 2016-2026 Aurora Wright, TuxSH
+ *
+ *   This program is free software: you can redistribute it and/or modify
+ *   it under the terms of the GNU General Public License as published by
+ *   the Free Software Foundation, either version 3 of the License, or
+ *   (at your option) any later version.
+ *
+ *   This program is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *   GNU General Public License for more details.
+ *
+ *   You should have received a copy of the GNU General Public License
+ *   along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+// Replaces the Wireless Adapter (RFU) of FireRed, LeafGreen and Emerald. The code in the game (gba/game) passes on the
+// commands for the adapter, and this answers them and talks to the other consoles over the network.
+//
+// Each console sends its whole state again and again, so lost packets don't matter. A parent repeats its last data until all
+// children have it. The real adapter does the same, but gives up sooner.
+//
+// The meaning of the commands is from pokeemerald (pret), gpSP (David Guillen Fandos) and gba-link-connection (afska).
+
+#include "gen3_proto.h"
+
+#define RFU_PACKET_MAGIC  (0x31523347u) // "G3R1"
+#define RFU_SLOTS         (4u)          // Children of a parent.
+#define RFU_PEERS         (8u)
+#define RFU_GAME_WORDS    (6u)          // What the others see while searching: game and player.
+#define RFU_PARENT_DATA   (88u)         // Per packet, in bytes.
+#define RFU_CHILD_DATA    (16u)
+#define RFU_QUEUE         (8u)          // Received packets that the game hasn't read yet. Must be a power of 2.
+#define RFU_MAX_SEND      (4u)          // Packets of a child.
+
+enum { RFU_ST_IDLE = 0, RFU_ST_PARENT, RFU_ST_CONNECTING, RFU_ST_CHILD };
+
+typedef struct
+{
+	uint16_t id;       // 0: Free.
+	uint16_t session;
+	uint32_t first;    // Number of the parent's data when it was connected. The child only gets newer data.
+	uint32_t ack;      // Next data of the child that the parent needs.
+} RfuPacketSlot;
+
+typedef struct
+{
+	uint8_t size;
+	uint8_t data[RFU_CHILD_DATA];
+} RfuChildData;
+
+// Little endian, like all consoles.
+typedef struct
+{
+	uint32_t magic;
+	uint32_t console;  // Random number of the sender.
+	uint32_t num;      // Of this packet. Older ones are ignored.
+	uint16_t id;       // Of the adapter.
+	uint16_t session;  // Changes with each new connection or group.
+	uint16_t parent;   // ID of the parent that a child wants or has.
+	uint8_t state;
+	uint8_t open;      // More children can connect.
+	uint32_t seq;      // Parent: number of the data below. Child: number of the first one below.
+	uint32_t ack;      // Child: number of the last data from the parent.
+	RfuPacketSlot slots[RFU_SLOTS];
+	uint32_t game[RFU_GAME_WORDS];
+	uint8_t size;      // Parent: bytes, child: number of packets.
+	uint8_t reserved[3];
+	union
+	{
+		uint8_t parentData[RFU_PARENT_DATA];
+		RfuChildData childData[RFU_MAX_SEND];
+	};
+} RfuPacket;
+
+typedef struct
+{
+	uint32_t size;
+	uint8_t data[RFU_PARENT_DATA];
+} RfuParentData;
+
+typedef struct
+{
+	bool known;
+	uint32_t console, num, time;
+	uint16_t id;
+	uint8_t state, open, nextSlot;
+	uint32_t game[RFU_GAME_WORDS];
+} RfuPeer;
+
+typedef struct
+{
+	uint16_t id;       // 0: Free.
+	uint16_t session;
+	uint32_t console, time;
+	uint32_t first, acked;     // Of our data.
+	uint32_t received, read;   // Of theirs.
+	RfuChildData queue[RFU_QUEUE];
+} RfuSlot;
+
+typedef struct
+{
+	uint32_t console, now;
+	uint16_t id, session;
+	uint8_t state;
+	bool open;
+	uint32_t idleTime;         // When it stopped.
+	uint32_t game[RFU_GAME_WORDS];
+	uint32_t maxChildren, timeoutMs;
+	RfuPeer peers[RFU_PEERS];
+	uint32_t firstPeer;        // To show all of them if there are too many.
+
+	// Parent.
+	RfuSlot slots[RFU_SLOTS];
+	uint32_t seq;
+	uint32_t size;
+	uint8_t data[RFU_PARENT_DATA];
+
+	// Child.
+	uint16_t parent, parentSession;
+	uint32_t parentConsole, parentTime, connectTime;
+	uint32_t slot;
+	uint32_t received;         // Number of the last data of the parent.
+	uint32_t queueIn, queueOut;
+	RfuParentData queue[RFU_QUEUE];
+	uint32_t own, acked;
+	RfuChildData sent[RFU_MAX_SEND];
+	bool linkLost;             // Without the parent's intention.
+	uint8_t lostSlots;
+
+	bool waiting;              // The game waits for an event.
+	uint32_t waitTime;
+
+	bool send;
+	uint32_t sendTime, num;
+
+	// Mailbox.
+	uint8_t request[RFU_REQUEST_SIZE(RFU_MAX_WORDS)], reply[RFU_REPLY_SIZE(RFU_MAX_WORDS)];
+	uint8_t lastRequest[RFU_REQUEST_SIZE(RFU_MAX_WORDS)];
+	bool hasLast, damaged;
+} G3Rfu;
+
+void rfuInit(G3Rfu *r, uint32_t console, uint32_t random);
+
+// One command of the game with its parameters in words[]. Returns the number of words of the answer, or -1 if it's refused.
+// Then words[0] is the reason.
+int32_t rfuCommand(G3Rfu *r, uint32_t command, uint32_t *words, uint32_t num);
+// While the game waits: Returns the command that the adapter sends or 0 if nothing has happened. *num is 0 or 1.
+uint32_t rfuEvent(G3Rfu *r, uint32_t *word, uint32_t *num);
+
+// Byte number pos of an exchange. Returns our byte.
+uint32_t rfuByte(G3Rfu *r, uint32_t pos, uint32_t in);
+
+// For the network. The time is in ms. rfuSend() returns the size of the packet for the other consoles or 0.
+uint32_t rfuSend(G3Rfu *r, uint32_t now, RfuPacket *p);
+void rfuReceive(G3Rfu *r, uint32_t now, const RfuPacket *p, uint32_t size);

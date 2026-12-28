@@ -36,19 +36,24 @@ typedef struct
     uint8_t revision;
     uint32_t linkMain1, linkVSync, getMultiplayerId, getSioMultiSI; // Offsets in the ROM.
     G3Vars vars;
+    uint32_t rfuStartCommand, rfuCheckId; // 0 without support for the Wireless Adapter.
 } Game;
 
-#define RS(c, r)              {c, r, 0x8848, 0x8BEC, 0x7E5C, 0x86BC, {0x03003070, 0x03000457, 0x03003060, 0x03004030, 1}}
-#define FRLG(c, r, main, vsync, id, si) {c, r, main, vsync, id, si, {0x03003FB0, 0x03000E6B, 0x03003FA0, 0x03004F70, 0}}
+#define RS(c, r)              {c, r, 0x8848, 0x8BEC, 0x7E5C, 0x86BC, {0x03003070, 0x03000457, 0x03003060, 0x03004030, 1, 0, 0}, 0, 0}
+#define FRLG(c, r, main, vsync, id, si, start, check) {c, r, main, vsync, id, si, \
+    {0x03003FB0, 0x03000E6B, 0x03003FA0, 0x03004F70, 0, 0x03007438, 0x03007470}, start, check}
 
 // From the symbols of the pokeruby, pokefirered and pokeemerald projects (pret). English versions.
 static const Game g_games[] =
 {
     RS("AXVE", 0), RS("AXVE", 1), RS("AXVE", 2),
     RS("AXPE", 0), RS("AXPE", 1), RS("AXPE", 2),
-    FRLG("BPRE", 0, 0xB398, 0xB718, 0xA404, 0xB054), FRLG("BPRE", 1, 0xB3AC, 0xB72C, 0xA418, 0xB068),
-    FRLG("BPGE", 0, 0xB398, 0xB718, 0xA404, 0xB054), FRLG("BPGE", 1, 0xB3AC, 0xB72C, 0xA418, 0xB068),
-    {"BPEE", 0, 0xB638, 0xB9B8, 0xA468, 0xB2E8, {0x03003170, 0x03000D73, 0x03003160, 0x03004130, 0}}
+    FRLG("BPRE", 0, 0xB398, 0xB718, 0xA404, 0xB054, 0x1DFB24, 0x1E349C),
+    FRLG("BPRE", 1, 0xB3AC, 0xB72C, 0xA418, 0xB068, 0x1DFB94, 0x1E350C),
+    FRLG("BPGE", 0, 0xB398, 0xB718, 0xA404, 0xB054, 0x1DFB00, 0x1E3478),
+    FRLG("BPGE", 1, 0xB3AC, 0xB72C, 0xA418, 0xB068, 0x1DFB70, 0x1E34E8),
+    {"BPEE", 0, 0xB638, 0xB9B8, 0xA468, 0xB2E8, {0x03003170, 0x03000D73, 0x03003160, 0x03004130, 0, 0x03007868, 0x030078A0},
+     0x2E3428, 0x2E6D6C}
 };
 
 static uint16_t *at(uint8_t *rom, uint32_t offset)
@@ -72,6 +77,9 @@ static bool isPush(uint8_t *rom, uint32_t offset)
 {
     return (*at(rom, offset) & 0xFF00) == 0xB500;
 }
+
+// The interrupt handler for the timer is always at the same distance from STWI_start_Command().
+#define RFU_TIMER_OFFSET  (0x214u)
 
 bool g3Patch(uint8_t *rom, uint32_t room)
 {
@@ -99,5 +107,13 @@ bool g3Patch(uint8_t *rom, uint32_t room)
     // same as the player number.
     writeJump(rom, game->getSioMultiSI, header->getMultiplayerId | 1);
     *at(rom, game->linkVSync) = 0x4770; // bx lr. It starts the transfers and checks for the interrupts.
+
+    if(game->rfuStartCommand != 0 && isPush(rom, game->rfuStartCommand) && isPush(rom, game->rfuCheckId) &&
+       isPush(rom, game->rfuStartCommand - RFU_TIMER_OFFSET))
+    {
+        writeJump(rom, game->rfuStartCommand, header->rfuStartCommand | 1);
+        writeJump(rom, game->rfuCheckId, header->rfuCheckId | 1);
+        writeJump(rom, game->rfuStartCommand - RFU_TIMER_OFFSET, header->rfuTimer | 1);
+    }
     return true;
 }

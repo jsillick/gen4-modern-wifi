@@ -18,6 +18,7 @@
 #pragma once
 
 #include "gen3_proto.h"
+#include "gen3_rfu.h"
 
 #define G3_QUEUE         (256u) // Commands per player. Must be a power of 2.
 #define G3_MAX_SEND      (16u)  // Per packet.
@@ -67,9 +68,12 @@ typedef struct
 	// Mailbox.
 	uint32_t pos, out;
 	bool linked;
+	bool isRfu;            // This exchange is for the Wireless Adapter.
 	uint8_t incoming[sizeof(G3Request)];
 	G3Request request;
 	G3Reply reply;
+
+	G3Rfu rfu;             // Works independently, only the mailbox is the same.
 } G3Tunnel;
 
 void g3Init(G3Tunnel *t, uint32_t random1, uint32_t random2);

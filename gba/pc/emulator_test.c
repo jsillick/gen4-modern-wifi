@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs two patched games in mGBA. The code for the ARM11 connects them, with a simulated network in between.
-// Usage: emulator_test <game 1> <game 2> [loss in %] [delay in ms] [screenshot prefix]
+// Usage: emulator_test <game 1> <game 2> [loss in %] [delay in ms] [screenshot prefix] [script] [save 1] [save 2]
+//
+// The script plays instead of the automatic test, for example for the Union Room. One line per action, sorted by time:
+//   <frame> press <1, 2 or 12> <buttons, like in KEYINPUT but 1 = pressed> <number of frames>
+//   <frame> shot
+//   <frame> end
+// The saves are not changed.
 //
 // With real games it starts the link test screen that is still in all of them. That uses the same code as a trade: Both
 // games exchange the data of the players and then a big block from each side. With fake_game.gba it compares all received commands.
@@ -21,6 +27,7 @@
 #define BUTTON_A   (1u)
 #define BUTTON_B   (2u)
 #define BOOT_FRAMES (300u)
+#define FRAME_CYCLES (280896u)
 
 typedef struct
 {
@@ -57,7 +64,7 @@ typedef struct
 	char title[13];
 } Console;
 
-typedef struct { uint32_t time, size; G3Packet p; } Flying;
+typedef struct { uint32_t time, size; union { G3Packet cable; RfuPacket rfu; } p; } Flying;
 
 static Console g_con[2];
 static Flying g_net[2][256];
@@ -90,7 +97,7 @@ static bool load(Console *const c, const char *const path)
 
 	for(unsigned i = 0; i < sizeof(g_symbols) / sizeof(g_symbols[0]); i++)
 		if(memcmp(c->rom + 0xAC, g_symbols[i].code, 3) == 0) c->sym = &g_symbols[i];
-	if(memcmp(c->title, "FAKE GAME", 9) == 0) c->sym = NULL;
+	if(memcmp(c->title, "FAKE", 4) == 0) c->sym = NULL;
 	else if(c->sym == NULL) return false;
 	else c->testScreen = c->sym->testScreen[revision != 0];
 	if(!g3Patch(c->rom, ROM_SIZE)) { printf("%s: Can't patch it.\n", path); return false; }
@@ -113,16 +120,17 @@ static void network(void)
 {
 	for(int i = 0; i < 2; i++)
 	{
-		G3Packet p;
-		const uint32_t size = g3Send(&g_con[i].tunnel, g_now, &p);
-		if(size != 0 && (uint32_t)(rand() % 100) >= g_loss && g_num[i] < 256)
-			g_net[i][g_num[i]++] = (Flying){g_now + g_delay + (g_delay ? rand() % g_delay : 0), size, p};
+		Flying new = {.time = g_now + g_delay + (g_delay ? rand() % g_delay : 0)};
+		new.size = g3Send(&g_con[i].tunnel, g_now, &new.p.cable);
+		if(new.size == 0) new.size = rfuSend(&g_con[i].tunnel.rfu, g_now, &new.p.rfu);
+		if(new.size != 0 && (uint32_t)(rand() % 100) >= g_loss && g_num[i] < 256) g_net[i][g_num[i]++] = new;
 		for(uint32_t j = 0; j < g_num[i];)
 		{
 			if(g_net[i][j].time > g_now) { j++; continue; }
 			const Flying f = g_net[i][j];
 			g_net[i][j] = g_net[i][--g_num[i]];
-			g3Receive(&g_con[i ^ 1].tunnel, g_now, &f.p, f.size);
+			g3Receive(&g_con[i ^ 1].tunnel, g_now, &f.p.cable, f.size);
+			rfuReceive(&g_con[i ^ 1].tunnel.rfu, g_now, &f.p.rfu, f.size);
 		}
 	}
 }
@@ -154,18 +162,102 @@ static uint32_t findBlock(const Console *const c, const int sender)
 	return 0;
 }
 
-static void screenshots(const char *const prefix)
+static void screenshots(const char *const prefix, const uint32_t frame)
 {
 	for(int i = 0; i < 2 && prefix != NULL; i++)
 	{
 		char path[256];
-		snprintf(path, sizeof(path), "%s%d.ppm", prefix, i + 1);
+		if(frame == 0) snprintf(path, sizeof(path), "%s%d.ppm", prefix, i + 1);
+		else           snprintf(path, sizeof(path), "%s%05u-%d.ppm", prefix, frame, i + 1);
 		FILE *const f = fopen(path, "wb");
 		if(f == NULL) continue;
 		fprintf(f, "P6 240 160 255\n");
 		for(int j = 0; j < 240 * 160; j++) fwrite(&g_con[i].video[j], 1, 3, f);
 		fclose(f);
 	}
+}
+
+// Both processors run 1 ms at a time, so they can wait for each other.
+static void runFrame(const uint32_t frame)
+{
+	for(uint32_t ms = 0; ms < 17; ms++)
+	{
+		const uint64_t end = (uint64_t)frame * FRAME_CYCLES + (ms + 1) * FRAME_CYCLES / 17;
+		for(int i = 0; i < 2; i++) while(mTimingGlobalTime(&g_con[i].gba->timing) < end) g_con[i].core->step(g_con[i].core);
+		g_now++;
+		network();
+	}
+}
+
+static bool loadSave(Console *const c, const char *const path)
+{
+	static uint8_t save[2][0x20010];
+	uint8_t *const data = save[c - g_con];
+	FILE *const f = fopen(path, "rb");
+	if(f == NULL) return false;
+	const size_t size = fread(data, 1, sizeof(save[0]), f);
+	fclose(f);
+	return size != 0 && c->core->loadSave(c->core, VFileMemChunk(data, size));
+}
+
+static int runScript(const char *const path, const char *const shots)
+{
+	FILE *const f = fopen(path, "r");
+	if(f == NULL) { printf("%s: Can't open it.\n", path); return 2; }
+	uint32_t release[2] = {0, 0}, frame = 0, next;
+	char line[128], action[16];
+	while(fgets(line, sizeof(line), f) != NULL)
+	{
+		if(sscanf(line, "%u %15s", &next, action) != 2) continue;
+		for(; frame < next; frame++)
+		{
+			for(int i = 0; i < 2; i++) if(frame == release[i]) g_con[i].buttons = 0;
+			runFrame(frame);
+		}
+		uint32_t consoles, buttons, frames;
+		if(strcmp(action, "shot") == 0)
+		{
+			screenshots(shots, frame);
+			for(int i = 0; i < 2; i++)
+			{
+				const G3Rfu *const r = &g_con[i].tunnel.rfu;
+				printf("Frame %u, console %d: adapter state %u, data %u/%u, commands %u\n", frame, i + 1, r->state, r->seq, r->received, g_con[i].tunnel.state);
+			}
+		}
+		else if(strcmp(action, "end") == 0) break;
+		else if(strcmp(action, "press") == 0 && sscanf(line, "%*u %*s %u %x %u", &consoles, &buttons, &frames) == 3)
+		{
+			for(int i = 0; i < 2; i++) if(consoles == 12 || consoles == (uint32_t)i + 1)
+			{
+				g_con[i].buttons = (uint16_t)buttons;
+				release[i] = frame + frames;
+			}
+		}
+		else { printf("Unknown: %s", line); fclose(f); return 2; }
+	}
+	fclose(f);
+	return 0;
+}
+
+// See fake_game/rfu.c. The first console is the parent.
+static int runFakeRfu(void)
+{
+	uint32_t data[2][8] = {{0}};
+	uint32_t frame = 0;
+	for(; frame < 60 * 60 && !(data[0][1] == 100 && data[1][1] == 100); frame++)
+	{
+		if(frame == 10) for(int i = 0; i < 2; i++) g_con[i].core->rawWrite32(g_con[i].core, 0x2000000, -1, 1 + i);
+		runFrame(frame);
+		for(int i = 0; i < 2; i++) for(uint32_t j = 0; j < 8; j++) data[i][j] = read32(&g_con[i], 0x2000000 + j * 4);
+	}
+	bool good = true;
+	for(int i = 0; i < 2; i++)
+	{
+		printf("Console %d: step %u, sent %u, received %u, errors %X\n", i + 1, data[i][1], data[i][2], data[i][3], data[i][4]);
+		good = good && data[i][1] == 100 && data[i][2] == 600 && data[i][3] == 600 && data[i][4] == 0;
+	}
+	printf("Wireless Adapter, loss %u%%, delay %u ms: %u frames: %s\n", g_loss, g_delay, frame, good ? "OK" : "FAILED");
+	return !good;
 }
 
 static bool checkFake(void)
@@ -198,7 +290,11 @@ int main(int argc, char **argv)
 	{
 		if(!load(&g_con[i], argv[1 + i])) { printf("%s: Can't load it.\n", argv[1 + i]); return 2; }
 		g3Init(&g_con[i].tunnel, 1000 - i, 5 + i); // The second one is the master.
+		rfuInit(&g_con[i].tunnel.rfu, 1000 - i, 0x12340005u + i * 0x10001u);
+		if(argc > 7 + i && !loadSave(&g_con[i], argv[7 + i])) { printf("%s: Can't load it.\n", argv[7 + i]); return 2; }
 	}
+	if(memcmp(g_con[0].title, "FAKE RFU", 8) == 0) return runFakeRfu();
+	if(argc > 6) return runScript(argv[6], shots);
 	const bool fake = g_con[0].sym == NULL;
 
 	enum { BOOT, WAIT, PLAYERS, BLOCK1, BLOCK2, END } step = BOOT;
@@ -206,8 +302,7 @@ int main(int argc, char **argv)
 	bool good = false;
 	for(uint32_t frame = 0; frame < 60 * 60; frame++)
 	{
-		for(int i = 0; i < 2; i++) g_con[i].core->runFrame(g_con[i].core);
-		for(int i = 0; i < 17; i++) { g_now++; network(); }
+		runFrame(frame);
 
 		if(fake)
 		{
@@ -276,7 +371,7 @@ int main(int argc, char **argv)
 		}
 		printf("\n");
 	}
-	screenshots(shots);
+	screenshots(shots, 0);
 	printf("%s + %s, loss %u%%, delay %u ms: %s\n", g_con[0].title, g_con[1].title, g_loss, g_delay, good ? "OK" : "FAILED");
 	return !good;
 }

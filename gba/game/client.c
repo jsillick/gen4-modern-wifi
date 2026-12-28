@@ -31,9 +31,18 @@
 #define REG_KEYCNT    (*(volatile uint16_t*)0x4000132)
 #define REG_VCOUNT    (*(volatile uint16_t*)0x4000006)
 
+#define REG_TM_COUNT(t) (*(volatile uint16_t*)(0x4000100 + (t) * 4))
+#define REG_TM_CNT(t) (*(volatile uint16_t*)(0x4000102 + (t) * 4))
+#define REG_IE        (*(volatile uint16_t*)0x4000200)
+#define REG_IME       (*(volatile uint16_t*)0x4000208)
+
 #define TIMEOUT_LINES (228u * 6) // For one byte, in lines of the display. About 100 ms.
 #define TRIES         (4u)
 #define RELEASE_LINES (120u)       // About 7.6 ms. The ARM11 can pause for 5 ms.
+
+#define RFU_TRIES     (3u)
+#define EVENT_TICKS   (16u)        // Of 61 us. How often to ask for events.
+#define TM_START      (0xC3u)      // Counts every 1024 cycles, with interrupt.
 
 enum { START0 = 0, START1, HANDSHAKE, INIT_TIMER, ESTABLISHED }; // Of the game.
 
@@ -105,23 +114,30 @@ static void release(const uint32_t last)
 	}
 }
 
+static bool startExchange(const uint32_t enter)
+{
+	REG_KEYCNT = enter;
+	return waitFor(G3_MASK, G3_ENTERED) >= 0;
+}
+
+// The first one flips the strobe to 1, G3_ENTERED doesn't have it. Returns the byte of the ARM11 or -1.
+static int32_t swapByte(uint32_t *const strobe, const uint32_t out)
+{
+	*strobe ^= G3_STROBE;
+	REG_KEYCNT = G3_LINK | *strobe | out;
+	const int32_t in = waitFor(G3_LINK | G3_STROBE, G3_LINK | *strobe);
+	return (in < 0 ? in : (in & 0xFF));
+}
+
 static bool tryExchange(const G3Request *const request, G3Reply *const reply)
 {
-	bool ok = false;
-	uint32_t strobe = 0; // G3_ENTERED doesn't have it.
-	REG_KEYCNT = G3_ENTER;
-	if(waitFor(G3_MASK, G3_ENTERED) >= 0)
+	uint32_t strobe = 0;
+	bool ok = startExchange(G3_ENTER);
+	for(uint32_t i = 0; i < sizeof(*request) + sizeof(*reply) && ok; i++)
 	{
-		ok = true;
-		for(uint32_t i = 0; i < sizeof(*request) + sizeof(*reply) && ok; i++)
-		{
-			const uint32_t out = (i < sizeof(*request) ? ((const uint8_t*)request)[i] : 0);
-			strobe ^= G3_STROBE;
-			REG_KEYCNT = G3_LINK | strobe | out;
-			const int32_t in = waitFor(G3_LINK | G3_STROBE, G3_LINK | strobe);
-			if(in < 0) ok = false;
-			else if(i >= sizeof(*request)) ((uint8_t*)reply)[i - sizeof(*request)] = (uint8_t)in;
-		}
+		const int32_t in = swapByte(&strobe, (i < sizeof(*request) ? ((const uint8_t*)request)[i] : 0));
+		if(in < 0) ok = false;
+		else if(i >= sizeof(*request)) ((uint8_t*)reply)[i - sizeof(*request)] = (uint8_t)in;
 	}
 	release(readInput());
 	return ok && g3Sum(reply, sizeof(*reply) - 1) == reply->sum;
@@ -225,4 +241,181 @@ uint32_t linkMain1(uint8_t *const advance, uint16_t *const sendCmd, uint16_t *co
 uint32_t getMultiplayerId(void)
 {
 	return *(volatile uint8_t*)g_header.vars.id;
+}
+
+// Wireless Adapter. The library of the games for it has several layers, and this replaces the lowest one: The library
+// writes a command to txPacket and calls STWI_start_Command(). The answer goes to rxPacket and is passed to a callback.
+// Interrupts for each word did that. After some commands the game waits for one from the adapter in the other direction.
+
+enum { ST_SEND = 0, ST_COMPLETE = 4, ST_WAIT = 5 };
+enum { ERR_NO_ANSWER = 1, ERR_REFUSED = 3 };
+#define RFU_ID        (0x8001u)
+#define RFU_HEADER    (0x99660000u)
+
+typedef struct
+{
+	volatile int32_t state;
+	uint8_t reqLength;
+	uint8_t reqNext;
+	uint8_t reqCommand;
+	uint8_t ackLength;
+	uint8_t ackNext;
+	uint8_t ackCommand;
+	uint8_t timer;             // Number of the timer that belongs to the library.
+	int32_t timerState;
+	volatile uint8_t timerActive;
+	volatile uint16_t error;
+	volatile uint8_t isMaster; // 0: The game waits for the adapter.
+	uint8_t recoveryCount;
+	void (*callbackM)(uint32_t command, uint32_t error);
+	void (*callbackS)(uint32_t command);
+	void (*callbackId)(void);
+	uint32_t *txPacket;
+	uint32_t *rxPacket;
+	volatile uint8_t sending;
+} RfuStatus;
+_Static_assert(sizeof(RfuStatus) == 0x30, "Wrong size.");
+
+static RfuStatus* rfuStatus(void)
+{
+	return *(RfuStatus**)g_header.vars.rfuStatus;
+}
+
+// Returns the result or -1. The number of words goes to *replyNum.
+static int32_t rfuTry(const uint32_t command, const uint32_t number, const uint32_t *const words, const uint32_t num,
+                      uint32_t *const reply, uint32_t *const replyNum)
+{
+	uint32_t strobe = 0, sum = G3_SUM_START, replySum = G3_SUM_START, left = 2;
+	int32_t result = -1, in = 0;
+	bool ok = startExchange(G3_ENTER_RFU);
+	for(uint32_t i = 0; i < RFU_REQUEST_SIZE(num) && ok; i++)
+	{
+		uint32_t out;
+		if(i == 0)                out = command;
+		else if(i == 1)           out = number;
+		else if(i == 2)           out = num;
+		else if(i < 3 + num * 4)  out = ((const uint8_t*)words)[i - 3];
+		else                      out = sum & 0xFF;
+		sum += out;
+		ok = swapByte(&strobe, out) >= 0;
+	}
+	for(uint32_t i = 0; i < left && ok; i++)
+	{
+		in = swapByte(&strobe, 0);
+		if(in < 0) ok = false;
+		else if(i == 0) result = in;
+		else if(i == 1)
+		{
+			*replyNum = in;
+			ok = in <= (int32_t)RFU_MAX_WORDS;
+			left += in * 4;
+		}
+		else ((uint8_t*)reply)[i - 2] = (uint8_t)in;
+		replySum += in;
+	}
+	if(ok) ok = swapByte(&strobe, 0) == (int32_t)(replySum & 0xFF);
+	release(readInput());
+	return (ok ? result : -1);
+}
+
+static int32_t rfuExchange(const uint32_t command, const uint32_t *const words, const uint32_t num,
+                           uint32_t *const reply, uint32_t *const replyNum)
+{
+	// This runs in the main program and in interrupts. An exchange can't be interrupted by another one.
+	const uint16_t ime = REG_IME;
+	REG_IME = 0;
+	volatile uint8_t *const number = (volatile uint8_t*)g_header.vars.rfuNumber;
+	const uint32_t cur = (*number + 1) & 0xFF;
+	*number = (uint8_t)cur;
+	int32_t result = -1;
+	for(uint32_t i = 0; i < RFU_TRIES && result < 0; i++)
+	{
+		if(i != 0)
+		{
+			const uint32_t line = REG_VCOUNT;
+			while(((REG_VCOUNT + 228 - line) % 228) < 4);
+		}
+		result = rfuTry(command, cur, words, num, reply, replyNum);
+	}
+	REG_IME = ime;
+	return result;
+}
+
+static void rfuStopTimer(const RfuStatus *const s)
+{
+	REG_TM_CNT(s->timer)   = 0;
+	REG_TM_COUNT(s->timer) = 0;
+}
+
+// Instead of AgbRFU_checkID().
+uint32_t rfuCheckId(void)
+{
+	if(REG_IME == 0) return ~0u;
+	uint32_t reply[RFU_MAX_WORDS], num;
+	RfuStatus *const s = rfuStatus();
+	rfuStopTimer(s);
+	const int32_t result = rfuExchange(RFU_CMD_HELLO, 0, 0, reply, &num);
+	s->state = ST_SEND;
+	return (result == RFU_OK ? RFU_ID : 0);
+}
+
+// Instead of STWI_start_Command(). Calls the callback before it returns.
+uint32_t rfuStartCommand(void)
+{
+	RfuStatus *const s = rfuStatus();
+	const uint32_t command = s->reqCommand;
+	s->txPacket[0] = RFU_HEADER | (uint32_t)s->reqLength<<8 | command;
+
+	uint32_t num = 0;
+	const int32_t result = rfuExchange(command, &s->txPacket[1], s->reqLength, &s->rxPacket[1], &num);
+	s->state = ST_COMPLETE;
+	if(result < 0) s->error = ERR_NO_ANSWER;
+	else
+	{
+		s->ackCommand  = (result == RFU_OK ? command | 0x80 : 0xEE);
+		s->ackLength   = (uint8_t)num;
+		s->rxPacket[0] = RFU_HEADER | num<<8 | s->ackCommand;
+		if(result != RFU_OK) s->error = ERR_REFUSED;
+		else if(rfuIsWait(command))
+		{
+			s->isMaster  = 0;
+			s->state     = ST_WAIT;
+			s->reqLength = 0;
+			const uint16_t ime = REG_IME;
+			REG_IME = 0;
+			REG_TM_CNT(s->timer)   = 0;
+			REG_TM_COUNT(s->timer) = 0x10000u - EVENT_TICKS;
+			REG_TM_CNT(s->timer)   = TM_START;
+			REG_IE |= 8u<<s->timer;
+			REG_IME = ime;
+		}
+	}
+	s->sending = 0;
+	if(s->callbackM != 0) s->callbackM(command, s->error);
+	return 0;
+}
+
+// Instead of STWI_intr_timer(), the interrupt handler.
+void rfuTimer(void)
+{
+	RfuStatus *const s = rfuStatus();
+	if(s->isMaster || s->state != ST_WAIT)
+	{
+		rfuStopTimer(s);
+		return;
+	}
+
+	uint32_t reply[RFU_MAX_WORDS], num = 0;
+	const int32_t event = rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num);
+	if(event <= 0) return; // Asks again later.
+
+	rfuStopTimer(s);
+	s->rxPacket[0] = RFU_HEADER | num<<8 | (uint32_t)event;
+	if(num != 0) s->rxPacket[1] = reply[0];
+	s->reqCommand = (uint8_t)event;
+	s->reqLength  = (uint8_t)num;
+	s->ackCommand = (uint8_t)(event | 0x80);
+	s->isMaster   = 1;
+	s->state      = ST_SEND;
+	if(s->callbackS != 0) s->callbackS(num<<8 | (uint32_t)event);
 }

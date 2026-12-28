@@ -195,8 +195,9 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
 
     if(!t->linked)
     {
-        if(in != G3_ENTER) return false;
+        if(in != G3_ENTER && in != G3_ENTER_RFU) return false;
         t->linked = true;
+        t->isRfu = (in == G3_ENTER_RFU);
         t->pos = 0;
         t->out = G3_ENTERED;
     }
@@ -204,7 +205,8 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
     {
         uint32_t data = 0;
         const uint32_t pos = t->pos++;
-        if(pos < sizeof(G3Request))
+        if(t->isRfu) data = rfuByte(&t->rfu, pos, in & 0xFF);
+        else if(pos < sizeof(G3Request))
         {
             // Compare instead of writing directly to know if this is the same request again.
             uint8_t *buf = t->incoming;

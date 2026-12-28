@@ -49,7 +49,7 @@
 #define SLICE_TICKS      (2 * TICKS_PER_MS)
 #define YIELD_NS         (200000ll)
 
-static_assert(sizeof(G3Packet) <= GBA_MAX_PEER_PACKET, "Error: G3Packet is too big!");
+static_assert(sizeof(G3Packet) <= GBA_MAX_PEER_PACKET && sizeof(RfuPacket) <= GBA_MAX_PEER_PACKET, "Error: The packets are too big!");
 
 // AgbBg only uses core 0, so we never have to sleep on core 1. The other one is only for the case that this fails.
 static alignas(8) u8 g_stack2[0x1000];
@@ -155,12 +155,19 @@ void linkFrame(void (*thread)(void *), void *stackTop)
 
 u32 linkSendPacket(void *packet)
 {
-    return (g_patched ? g3Send(&g_tunnel, getMs(), packet) : 0);
+    if(!g_patched) return 0;
+
+    const u32 now = getMs(), size = g3Send(&g_tunnel, now, packet);
+    return (size != 0 ? size : rfuSend(&g_tunnel.rfu, now, packet));
 }
 
 void linkReceivePacket(const void *packet, u32 size)
 {
-    if(g_patched) g3Receive(&g_tunnel, getMs(), packet, size);
+    if(!g_patched) return;
+
+    // Each ignores the packets of the other one.
+    g3Receive(&g_tunnel, getMs(), packet, size);
+    rfuReceive(&g_tunnel.rfu, getMs(), packet, size);
 }
 
 void linkPatchGame(void)
@@ -169,6 +176,7 @@ void linkPatchGame(void)
     u32 hash[2] = {0, 0};
     for(u32 i = 0; i < 16; i++) hash[i % 2] = (hash[i % 2] ^ __data__.random[i]) * 0x9E3779B1u;
     g3Init(&g_tunnel, hash[0], hash[1]);
+    rfuInit(&g_tunnel.rfu, hash[0], hash[1] * 0x85EBCA6Bu);
 
     g_patched = g3Patch(GBA_ROM, GBA_ROM_SIZE);
 }

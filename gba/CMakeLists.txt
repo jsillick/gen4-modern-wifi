@@ -50,7 +50,7 @@ add_custom_command(OUTPUT wifi.bin
 	DEPENDS wifi "${GBA}/check_wifi.cmake")
 
 # What runs in AgbBg. It contains both.
-set(FILES main.c game_link.c gen3_patch.c gen3_tunnel.c message.c libc.c start.s svc.s wifi.s)
+set(FILES main.c game_link.c gen3_patch.c gen3_rfu.c gen3_tunnel.c message.c libc.c start.s svc.s wifi.s)
 list(TRANSFORM FILES PREPEND "${GBA}/source/")
 add_executable(${NAME} ${FILES} gen3_client.h)
 add_binary(${NAME} "${ARM11};-mno-unaligned-access" "${GBA}/linker.ld")

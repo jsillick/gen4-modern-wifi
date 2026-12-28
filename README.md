@@ -19,7 +19,8 @@ the loaders start games as before.
 On the 3DS this also connects the link cable of Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen (English) over
 the local network, for trades and battles between two consoles. Both need `gen4-modern-wifi-gba.bin`, Modern Wi-Fi and the
 same network. Start a game on each, wait for "Wi-Fi link ready" on the bottom screen and use the Cable Club as with a
-real cable. Any two of the five games work together as far as the games allow it. The Wireless Adapter isn't supported.
+real cable. Any two of the five games work together as far as the games allow it. FireRed, LeafGreen and Emerald also find
+a Wireless Adapter, so the Union Room and the other wireless features work the same way, between two consoles.
 With remote input on, other devices can press buttons in all GBA games. The code is in `gba/`.
 
 ## Online services
