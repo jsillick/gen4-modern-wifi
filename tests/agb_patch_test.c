@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// usage: agb_patch_test gen4-modern-wifi-gba.bin
+// usage: agb_patch_test pokemon-modern-wifi-gba.bin
 // arm9/source/agb_wifi.c of Luma3DS adds the program for GBA games to something that has the same code as AgbBg in the
 // places where Luma looks. Damaged or missing files must not change anything.
 #include <assert.h>
@@ -20,7 +20,7 @@
 static u8 fileData[0x40000]; static u32 fileSize, filePos; static int opened; static bool noFile, readFails;
 FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 {
-	assert(strcmp(path, "sdmc:/_nds/gen4-modern-wifi-gba.bin") == 0 && mode == FA_READ);
+	assert(strcmp(path, "sdmc:/_nds/pokemon-modern-wifi-gba.bin") == 0 && mode == FA_READ);
 	if(noFile) return FR_NO_FILE;
 	fp->obj.objsize = fileSize; filePos = 0; opened++; return FR_OK;
 }

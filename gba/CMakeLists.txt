@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The program for GBA games on the 3DS: gen4-modern-wifi-gba.bin (include/gba_wifi.h). The top CMakeLists.txt builds it.
+# The program for GBA games on the 3DS: pokemon-modern-wifi-gba.bin (include/gba_wifi.h). The top CMakeLists.txt builds it.
 cmake_minimum_required(VERSION 3.20)
-project(gen4_modern_wifi_gba C ASM)
+project(pokemon_modern_wifi_gba C ASM)
 
-set(NAME gen4-modern-wifi-gba)
+set(NAME pokemon-modern-wifi-gba)
 set(OUT_DIR "${CMAKE_BINARY_DIR}" CACHE PATH "Where the binary goes")
 get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(GBA "${CMAKE_CURRENT_SOURCE_DIR}")
