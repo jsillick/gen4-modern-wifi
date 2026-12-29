@@ -1,4 +1,4 @@
-# gen4-modern-wifi
+# pokemon-modern-wifi
 
 Modern Wi-Fi (WPA2, and untested WPA) for Nintendo Wi-Fi Connection in Pokémon Gen 4 DS games (Diamond, Pearl,
 Platinum, HeartGold, SoulSilver), on the 3DS and the DSi. A small
@@ -7,6 +7,8 @@ game's Nintendo WFC traffic over that connection.
 
 It is a separate binary that the loaders read from the SD card. If the file is there, modern Wi-Fi is on. If it isn't,
 the loaders start games as before.
+
+The files keep the project's first name, `gen4-modern-wifi`, because that is what the loaders look for.
 
 | File on the SD card        | Console | Read by |
 | -------------------------- | ------- | ------- |
