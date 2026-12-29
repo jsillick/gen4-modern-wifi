@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- *   This file is part of libn3ds
- *   Copyright (C) 2024 profi200
+ *   This file is part of open_agb_firm
+ *   Copyright (C) 2021 derrek, profi200
  *
  *   This program is free software: you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -17,7 +17,7 @@
  *   along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Based on tmio.c of libn3ds. AgbBg isn't allowed to use the interrupts of this controller so this one polls.
+// Based on tmio.c of libn3ds (https://github.com/profi200/libn3ds), changed in 2026: AgbBg isn't allowed to use the interrupts of this controller so this one polls.
 // Only supports controller 2 (WiFi) and reading single blocks.
 
 #include "types.h"

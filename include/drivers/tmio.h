@@ -18,6 +18,9 @@
  *   along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+// From libn3ds (https://github.com/profi200/libn3ds), changed in 2026: Register addresses and timings for the Wi-Fi
+// controller of the DSi and for AgbBg, TMIO_present() and TMIO_sendCommandTwice().
+
 #include "types.h"
 
 

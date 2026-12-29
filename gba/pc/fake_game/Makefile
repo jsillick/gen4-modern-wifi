@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jake Sillick
 # Needs devkitARM and gbafix.
 PREFIX := $(DEVKITARM)/bin/arm-none-eabi-
 CFLAGS := -mcpu=arm7tdmi -mthumb -mthumb-interwork -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns
