@@ -1,6 +1,6 @@
 # GBA games on the 3DS
 
-`gen4-modern-wifi-gba.bin` runs next to a GBA game on the 3DS. Luma3DS adds it to AgbBg, the only process on the ARM11 in
+`pokemon-modern-wifi-gba.bin` runs next to a GBA game on the 3DS. Luma3DS adds it to AgbBg, the only process on the ARM11 in
 GBA mode (`../include/gba_wifi.h`). It has 3 parts:
 
 - `source/`: The main program. Shows messages on the bottom screen, presses buttons for remote input, and connects
@@ -18,7 +18,7 @@ GBA mode (`../include/gba_wifi.h`). It has 3 parts:
 `../tests` runs most of it. `pc/emulator_test.c` needs a GBA emulator as well: It connects two games in mGBA with the link
 test screen that is still in them, or two copies of a game in `pc/fake_game` (one for the cable, one for the Wireless
 Adapter). With a script it presses buttons instead, to play the real games. After building everything (`GEN` is
-`build/gen4-modern-wifi-gba`, for `gen3_client.h`):
+`build/pokemon-modern-wifi-gba`, for `gen3_client.h`):
 
 ```
 make -C gba/pc/fake_game

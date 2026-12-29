@@ -1,3 +1,5 @@
+@ SPDX-License-Identifier: GPL-3.0-or-later
+@ SPDX-FileCopyrightText: 2026 Jake Sillick
 @ G3ClientHeader, see gen3_patch.h
 .section .header, "ax"
 .global g_header

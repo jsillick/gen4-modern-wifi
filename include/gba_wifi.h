@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Interface between gen4-modern-wifi-gba.bin, the program for GBA games on the 3DS, and Luma3DS, which adds it to AgbBg:
+// Interface between pokemon-modern-wifi-gba.bin, the program for GBA games on the 3DS, and Luma3DS, which adds it to AgbBg:
 // the only process on the ARM11 while a GBA game runs. Loaders copy this file.
 //
 // What a loader does:

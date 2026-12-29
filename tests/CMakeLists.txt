@@ -132,9 +132,9 @@ else()
 endif()
 # The finished program.
 add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/header_test.py"
-	"${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${ROOT}/include")
+	"${CORE_BIN_DIR}/pokemon-modern-wifi-3ds.bin" "${ROOT}/include")
 add_test(NAME gba_header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/gba_header_test.py"
-	"${CORE_BIN_DIR}/gen4-modern-wifi-gba.bin" "${ROOT}/include")
+	"${CORE_BIN_DIR}/pokemon-modern-wifi-gba.bin" "${ROOT}/include")
 set_property(TEST header gba_header PROPERTY SKIP_RETURN_CODE 77)
 
 get_property(names DIRECTORY PROPERTY TESTS)
@@ -159,7 +159,7 @@ if(APPLE AND TWL_LAUNCHER AND LUMA_DIR)
 	add_executable(launcher_patch_test launcher_patch_test.c "${STUBS}/twl_wifi.c")
 	target_include_directories(launcher_patch_test BEFORE PRIVATE "${STUBS}" "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_compile_options(launcher_patch_test PRIVATE -w)
-	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${CORE_BIN_DIR}/gen4-modern-wifi-3ds.bin" "${CORE_BIN_DIR}/gen4-modern-wifi-dsi.bin" ${TWL_LAUNCHER_DEC})
+	add_test(NAME launcher_patch COMMAND launcher_patch_test "${TWL_LAUNCHER}" "${CORE_BIN_DIR}/pokemon-modern-wifi-3ds.bin" "${CORE_BIN_DIR}/pokemon-modern-wifi-dsi.bin" ${TWL_LAUNCHER_DEC})
 	set_tests_properties(launcher_patch PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
@@ -184,7 +184,7 @@ if(LUMA_DIR)
 	endforeach()
 	add_test(NAME gba_firmware COMMAND firmware_test)
 	add_test(NAME gba_settings COMMAND settings_test)
-	add_test(NAME gba_patch COMMAND agb_patch_test "${CORE_BIN_DIR}/gen4-modern-wifi-gba.bin")
+	add_test(NAME gba_patch COMMAND agb_patch_test "${CORE_BIN_DIR}/pokemon-modern-wifi-gba.bin")
 	set_property(TEST gba_patch PROPERTY SKIP_RETURN_CODE 77)
 	set_property(TEST gba_firmware gba_settings gba_patch PROPERTY TIMEOUT 60)
 endif()
@@ -197,5 +197,5 @@ add_test(NAME options COMMAND options_test)
 # The option files as built (ds_wifi_module.h).
 add_test_program(module_test module_test.c)
 sanitize(module_test -fsanitize=address,undefined)
-add_test(NAME modules COMMAND module_test "${CORE_BIN_DIR}/gen4-modern-wifi-input-3ds.bin"
-	"${CORE_BIN_DIR}/gen4-modern-wifi-input-dsi.bin")
+add_test(NAME modules COMMAND module_test "${CORE_BIN_DIR}/pokemon-modern-wifi-input-3ds.bin"
+	"${CORE_BIN_DIR}/pokemon-modern-wifi-input-dsi.bin")
