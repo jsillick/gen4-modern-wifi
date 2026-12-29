@@ -1,5 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: 2024 profi200 (libn3ds, https://github.com/profi200/libn3ds)
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+// SPDX-FileCopyrightText: 2021 derrek, profi200 (libn3ds, https://github.com/profi200/libn3ds)
+// The setup is based on DSiWifi under the MIT License (LICENSES/MIT.txt):
+// SPDX-FileCopyrightText: 2021 Max Thomas (DSiWifi, https://maxthomas.dev)
 // Based on tmio.c of libn3ds. Polls because the interrupts belong to the game.
 // Only supports the WiFi controller of the DSi.
 

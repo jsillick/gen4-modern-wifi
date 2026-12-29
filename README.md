@@ -66,7 +66,7 @@ Some optional tests need files that are not part of this repository (game code o
 
 ## License
 
-GPL-3.0-or-later, with some files under MIT or Apache-2.0 as their SPDX headers say. See `LICENSE` and `LICENSES/`.
+GPL-3.0-or-later, with parts of some files under MIT, Apache-2.0 or zlib as their SPDX headers say. See `LICENSE` and `LICENSES/`.
 
 ## How this was made
 
@@ -77,6 +77,7 @@ Claude helped with have a `Co-Authored-By: Claude` line.
 
 ## Credits
 
-* **Max Thomas** for DSiWifi, the base of the Atheros Wi-Fi driver
+* **Max Thomas** and **Daz Jones** for DSiWifi, the base of the Atheros Wi-Fi driver
 * **[@adlerjohn](https://github.com/adlerjohn)** for [gen4-wpa](https://github.com/adlerjohn/gen4-wpa), the base of the Nintendo WFC hooks for DS games
-* **[@profi200](https://github.com/profi200)** for the TMIO driver of libn3ds
+* **derrek** and **[@profi200](https://github.com/profi200)** for the TMIO driver of libn3ds
+* **[Luma3DS](https://github.com/LumaTeam/Luma3DS)** for the font and **[libctru](https://github.com/devkitPro/libctru)** for the system calls of the GBA program
