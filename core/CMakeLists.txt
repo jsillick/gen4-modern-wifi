@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # One build of the core: a flat binary for a fixed address. The top CMakeLists.txt builds one for each console.
 cmake_minimum_required(VERSION 3.20)
-project(gen4_modern_wifi_core C ASM)
+project(pokemon_modern_wifi_core C ASM)
 
 set(NAME "" CACHE STRING "Name of the binary")
 set(ADDRESS "" CACHE STRING "Where it runs. It can't be moved later.")

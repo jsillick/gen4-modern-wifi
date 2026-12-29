@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Modern Wi-Fi (WPA/WPA2) for Nintendo WFC of Pokémon Gen 4 DS games: a program on the ARM7 next to the game. One flat
 # binary for each console, because it runs at a fixed address. Copy the files in build/bin to sd:/_nds/:
-#  gen4-modern-wifi-3ds.bin: Luma3DS puts it into the DS launcher of TwlBg. In the extra RAM that only the 3DS has,
+#  pokemon-modern-wifi-3ds.bin: Luma3DS puts it into the DS launcher of TwlBg. In the extra RAM that only the 3DS has,
 #                            before nds-bootstrap's cache.
-#  gen4-modern-wifi-dsi.bin: nds-bootstrap and TWiLight Menu++'s cartridge launcher load it on the DSi, at the top of the
+#  pokemon-modern-wifi-dsi.bin: nds-bootstrap and TWiLight Menu++'s cartridge launcher load it on the DSi, at the top of the
 #                            memory that nds-bootstrap leaves to it.
-#  gen4-modern-wifi-gba.bin: For GBA games on the 3DS (gba/). Luma3DS puts it into AgbBg.
+#  pokemon-modern-wifi-gba.bin: For GBA games on the 3DS (gba/). Luma3DS puts it into AgbBg.
 #
 #   cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
 #
 # The binaries need devkitARM (cmake/devkitarm.cmake), the tests run on the PC with its own compiler.
 cmake_minimum_required(VERSION 3.20)
-project(gen4_modern_wifi LANGUAGES C)
+project(pokemon_modern_wifi LANGUAGES C)
 if(POLICY CMP0225)
 	cmake_policy(SET CMP0225 NEW)
 endif()
@@ -29,8 +29,8 @@ function(add_core name address limit stack host)
 		BUILD_ALWAYS ON)
 endfunction()
 
-add_core(gen4-modern-wifi-3ds 0x0DFCC000 0x0DFE0000 0x0DFFE000 "Nintendo 3DS")
-add_core(gen4-modern-wifi-dsi 0x0CF98000 0x0CFCC000 0x0CFCC000 "Nintendo DSi")
+add_core(pokemon-modern-wifi-3ds 0x0DFCC000 0x0DFE0000 0x0DFFE000 "Nintendo 3DS")
+add_core(pokemon-modern-wifi-dsi 0x0CF98000 0x0CFCC000 0x0CFCC000 "Nintendo DSi")
 
 # Option files (include/ds_wifi_module.h), each in its slot below the core: DSW_MODULE_SLOT(core, 0) for remote input.
 function(add_module name address sources)
@@ -43,19 +43,19 @@ function(add_module name address sources)
 		BUILD_ALWAYS ON)
 endfunction()
 
-add_module(gen4-modern-wifi-input-3ds 0x0DFAC000 input/input.c)
-add_module(gen4-modern-wifi-input-dsi 0x0CF78000 input/input.c)
+add_module(pokemon-modern-wifi-input-3ds 0x0DFAC000 input/input.c)
+add_module(pokemon-modern-wifi-input-dsi 0x0CF78000 input/input.c)
 
 # For GBA games on the 3DS. Luma3DS adds it to AgbBg, see include/gba_wifi.h.
-ExternalProject_Add(gen4-modern-wifi-gba
+ExternalProject_Add(pokemon-modern-wifi-gba
 	SOURCE_DIR "${CMAKE_SOURCE_DIR}/gba"
-	BINARY_DIR "${CMAKE_BINARY_DIR}/gen4-modern-wifi-gba"
+	BINARY_DIR "${CMAKE_BINARY_DIR}/pokemon-modern-wifi-gba"
 	CMAKE_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/devkitarm.cmake" "-DOUT_DIR=${CORE_BIN_DIR}"
 	INSTALL_COMMAND ""
 	BUILD_ALWAYS ON)
 
-option(GEN4_WIFI_TESTS "Build the tests (on the PC)" ON)
-if(GEN4_WIFI_TESTS)
+option(POKEMON_WIFI_TESTS "Build the tests (on the PC)" ON)
+if(POKEMON_WIFI_TESTS)
 	enable_testing()
 	add_subdirectory(tests)
 endif()

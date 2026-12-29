@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # One build of an option file (see ds_wifi_module.h): a flat binary for its slot below the core of one console.
 cmake_minimum_required(VERSION 3.20)
-project(gen4_modern_wifi_module C ASM)
+project(pokemon_modern_wifi_module C ASM)
 
 set(NAME "" CACHE STRING "Name of the binary")
 set(ADDRESS "" CACHE STRING "Its slot")

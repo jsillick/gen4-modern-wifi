@@ -8,18 +8,16 @@ game's Nintendo WFC traffic over that connection.
 It is a separate binary that the loaders read from the SD card. If the file is there, modern Wi-Fi is on. If it isn't,
 the loaders start games as before.
 
-The files keep the project's first name, `gen4-modern-wifi`, because that is what the loaders look for.
-
 | File on the SD card        | Console | Read by |
 | -------------------------- | ------- | ------- |
-| `sd:/_nds/gen4-modern-wifi-3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
-| `sd:/_nds/gen4-modern-wifi-dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
-| `sd:/_nds/gen4-modern-wifi-gba.bin` | 3DS    | Luma3DS, for GBA games that are installed on the HOME Menu. See below. |
+| `sd:/_nds/pokemon-modern-wifi-3ds.bin` | 3DS    | [Luma3DS](https://github.com/jsillick/Luma3DS), for DS games that the 3DS starts itself, for example cartridges. nds-bootstrap uses the copy Luma3DS leaves in memory. |
+| `sd:/_nds/pokemon-modern-wifi-dsi.bin` | DSi    | [nds-bootstrap](https://github.com/jsillick/nds-bootstrap), [TWiLight Menu++](https://github.com/jsillick/TWiLightMenu)'s cartridge launcher, and [hiyaCFW](https://github.com/jsillick/hiyaCFW) for cartridges started from the DSi menu. |
+| `sd:/_nds/pokemon-modern-wifi-gba.bin` | 3DS    | Luma3DS, for GBA games that are installed on the HOME Menu. See below. |
 
 ## GBA games
 
 On the 3DS this also connects the link cable of Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen (English) over
-the local network, for trades and battles between two consoles. Both need `gen4-modern-wifi-gba.bin`, Modern Wi-Fi and the
+the local network, for trades and battles between two consoles. Both need `pokemon-modern-wifi-gba.bin`, Modern Wi-Fi and the
 same network. Start a game on each, wait for "Wi-Fi link ready" on the bottom screen and use the Cable Club as with a
 real cable. Any two of the five games work together as far as the games allow it. The Wireless Adapter isn't supported.
 With remote input on, other devices can press buttons in all GBA games. The code is in `gba/`.
@@ -39,15 +37,15 @@ tests on the PC, against a simulated Wi-Fi chip and router:
 cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
 
-Copy `build/bin/gen4-modern-wifi-3ds.bin` and `build/bin/gen4-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed
+Copy `build/bin/pokemon-modern-wifi-3ds.bin` and `build/bin/pokemon-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed
 address, which is why there is one file per console (see `CMakeLists.txt`). For GBA games on the 3DS copy
-`build/bin/gen4-modern-wifi-gba.bin`, too.
+`build/bin/pokemon-modern-wifi-gba.bin`, too.
 
 Then turn on Modern Wi-Fi in Rosalina's menu (3DS) or in TWiLight Menu++'s settings (3DS and DSi). Both keep the
 options in `sd:/_nds/wifi_options.ini`, and without that file it stays off.
 
-Remote input has its own files in `build/bin`, which go to `sd:/_nds/` too: `gen4-modern-wifi-input-3ds.bin` and
-`gen4-modern-wifi-input-dsi.bin` (still a placeholder that does nothing). The loaders put them into their slot below the
+Remote input has its own files in `build/bin`, which go to `sd:/_nds/` too: `pokemon-modern-wifi-input-3ds.bin` and
+`pokemon-modern-wifi-input-dsi.bin` (still a placeholder that does nothing). The loaders put them into their slot below the
 core when the option is on (`include/ds_wifi_module.h`).
 
 ## Interface
