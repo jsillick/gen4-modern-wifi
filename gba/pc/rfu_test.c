@@ -10,7 +10,7 @@
 #define FRAMES       (1200u)
 #define CHECK(c) do{ if(!(c)){ printf("FAILED line %d seed %u console %u time %u: %s\n", __LINE__, g_seed, g_cur, g_now, #c); exit(1); } }while(0)
 
-typedef struct { uint32_t time, to; RfuPacket p; } Flying;
+typedef struct { uint32_t time, to, size; RfuPacket p; } Flying;
 typedef struct
 {
 	G3Rfu rfu;
@@ -228,12 +228,12 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 			Console *const c = &g_con[i];
 			RfuPacket p;
 			const uint32_t size = rfuSend(&c->rfu, g_now, &p);
-			CHECK(size == 0 || size == sizeof(p));
+			CHECK(size == 0 || (size >= RFU_PACKET_HEADER && size <= sizeof(p) && size % 4 == 0));
 			for(uint32_t to = 0; to < consoles && size != 0; to++)
 			{
 				if(to == i || (uint32_t)(next() % 100) < loss) continue;
 				for(int copies = next() % 20 == 0 ? 2 : 1; copies > 0 && g_flying < 4096; copies--)
-					g_net[g_flying++] = (Flying){g_now + delay + (jitter ? next() % jitter : 0), to, p};
+					g_net[g_flying++] = (Flying){g_now + delay + (jitter ? next() % jitter : 0), to, size, p};
 			}
 		}
 		for(uint32_t j = 0; j < g_flying;)
@@ -242,7 +242,7 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 			const Flying f = g_net[j];
 			g_net[j] = g_net[--g_flying];
 			g_cur = f.to;
-			rfuReceive(&g_con[f.to].rfu, g_now, &f.p, sizeof(f.p));
+			rfuReceive(&g_con[f.to].rfu, g_now, &f.p, f.size);
 		}
 		uint32_t done = 0;
 		for(uint32_t i = 0; i < consoles; i++)

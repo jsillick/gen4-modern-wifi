@@ -27,7 +27,7 @@
 
 #include "gen3_proto.h"
 
-#define RFU_PACKET_MAGIC  (0x31523347u) // "G3R1"
+#define RFU_PACKET_MAGIC  (0x32523347u) // "G3R2"
 #define RFU_SLOTS         (4u)          // Children of a parent.
 #define RFU_PEERS         (8u)
 #define RFU_GAME_WORDS    (6u)          // What the others see while searching: game and player.
@@ -35,6 +35,9 @@
 #define RFU_CHILD_DATA    (16u)
 #define RFU_QUEUE         (8u)          // Received packets that the game hasn't read yet. Must be a power of 2.
 #define RFU_MAX_SEND      (4u)          // Packets of a child.
+#define RFU_MAX_OUT       (8u)          // Of a parent. Must be a power of 2.
+#define RFU_OUT_BYTES     (4 * (1 + RFU_PARENT_DATA)) // How much of that goes in one packet for the network.
+#define RFU_LOG_SIZE      (64u)         // Must be a power of 2.
 
 enum { RFU_ST_IDLE = 0, RFU_ST_PARENT, RFU_ST_CONNECTING, RFU_ST_CHILD };
 
@@ -63,18 +66,19 @@ typedef struct
 	uint16_t parent;   // ID of the parent that a child wants or has.
 	uint8_t state;
 	uint8_t open;      // More children can connect.
-	uint32_t seq;      // Parent: number of the data below. Child: number of the first one below.
+	uint32_t seq;      // Number of the first data below.
 	uint32_t ack;      // Child: number of the last data from the parent.
 	RfuPacketSlot slots[RFU_SLOTS];
 	uint32_t game[RFU_GAME_WORDS];
-	uint8_t size;      // Parent: bytes, child: number of packets.
+	uint8_t count;     // Of the data below.
 	uint8_t reserved[3];
 	union
 	{
-		uint8_t parentData[RFU_PARENT_DATA];
+		uint8_t parentData[RFU_OUT_BYTES]; // For each one its size and the bytes.
 		RfuChildData childData[RFU_MAX_SEND];
 	};
 } RfuPacket;
+#define RFU_PACKET_HEADER ((uint32_t)__builtin_offsetof(RfuPacket, parentData)) // The rest is only sent if it's used.
 
 typedef struct
 {
@@ -101,6 +105,21 @@ typedef struct
 	RfuChildData queue[RFU_QUEUE];
 } RfuSlot;
 
+// The last commands and events, to find out what went wrong.
+typedef struct
+{
+	uint16_t time;     // In ms.
+	uint8_t command;   // Or RFU_LOG_...
+	uint8_t info;
+} RfuLog;
+
+enum
+{
+	RFU_LOG_EVENT   = 0xE0, // Plus the lower half of the event. Info: whether it had a word.
+	RFU_LOG_DATA    = 0xD0, // Data from the parent has arrived. Info: number.
+	RFU_LOG_REFUSED = 0xF0  // Info: command.
+};
+
 typedef struct
 {
 	uint32_t console, now;
@@ -115,9 +134,8 @@ typedef struct
 
 	// Parent.
 	RfuSlot slots[RFU_SLOTS];
-	uint32_t seq;
-	uint32_t size;
-	uint8_t data[RFU_PARENT_DATA];
+	uint32_t seq;              // Number of the newest data.
+	RfuParentData out[RFU_MAX_OUT];
 
 	// Child.
 	uint16_t parent, parentSession;
@@ -126,6 +144,7 @@ typedef struct
 	uint32_t received;         // Number of the last data of the parent.
 	uint32_t queueIn, queueOut;
 	RfuParentData queue[RFU_QUEUE];
+	uint32_t readTime;
 	uint32_t own, acked;
 	RfuChildData sent[RFU_MAX_SEND];
 	bool linkLost;             // Without the parent's intention.
@@ -142,6 +161,12 @@ typedef struct
 	uint8_t request[RFU_REQUEST_SIZE(RFU_MAX_WORDS)], reply[RFU_REPLY_SIZE(RFU_MAX_WORDS)];
 	uint8_t lastRequest[RFU_REQUEST_SIZE(RFU_MAX_WORDS)];
 	bool hasLast, damaged;
+
+	RfuLog log[RFU_LOG_SIZE];
+	uint32_t logCount;
+	uint32_t error[2];         // From the game, see RFU_CMD_ERROR.
+	uint32_t errorTime;
+	bool hasError;             // The log stops until this is reset.
 } G3Rfu;
 
 void rfuInit(G3Rfu *r, uint32_t console, uint32_t random);

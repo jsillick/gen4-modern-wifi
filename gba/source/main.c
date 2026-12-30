@@ -108,6 +108,8 @@ static void threadMain(void *arg)
             power = s->power;
         }
 
+        linkShowError();
+
         const bool wasConnected = connected;
         connected = s->connected != 0;
         if(connected && !wasConnected)

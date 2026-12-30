@@ -226,6 +226,18 @@ static void checkSound(Console *const c)
 
 static void printSound(void)
 {
+	for(int i = 0; i < 2; i++)
+	{
+		const G3Rfu *const r = &g_con[i].tunnel.rfu;
+		if(r->errorTime == 0) continue;
+		printf("Console %d: communication error %04X %04X %04X, state %04X. Last commands:\n", i + 1, r->error[0] & 0xFFFF, r->error[1] & 0xFFFF,
+		       r->error[1]>>16, r->error[0]>>16);
+		for(uint32_t j = 0; j < RFU_LOG_SIZE; j++)
+		{
+			const RfuLog *const l = &r->log[(r->logCount + j) % RFU_LOG_SIZE];
+			printf("%5u %02X %02X%s", l->time, l->command, l->info, j % 8 == 7 ? "\n" : "   ");
+		}
+	}
 	for(int i = 0; i < 2; i++) printf("Console %d: sound interrupt up to %u us late, %u times more than 200 us\n", i + 1, g_con[i].soundMax, g_con[i].soundLate);
 }
 

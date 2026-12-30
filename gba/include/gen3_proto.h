@@ -92,7 +92,8 @@ static inline uint8_t g3Sum(const void *const data, const uint32_t size)
 enum // Commands that the real one doesn't have.
 {
 	RFU_CMD_EVENT = 1, // Has something happened while the game waits? The result is the command of the adapter or 0.
-	RFU_CMD_HELLO = 2  // Resets it.
+	RFU_CMD_HELLO = 2, // Resets it.
+	RFU_CMD_ERROR = 3  // The game shows a communication error. 2 words: its reason and state, 2 parameters.
 };
 
 enum // Results of all others.

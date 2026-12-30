@@ -9,6 +9,7 @@
 #include "gen3_tunnel.h"
 #include "gba_host.h"
 #include "gba_wifi.h"
+#include "message.h"
 
 #define REG_LGY_PADCNT   (*(const vu16 *)(IO_COMMON_BASE + 0x4110A)) // Mirror of the GBA's KEYCNT.
 #define REG_LGY_PAD_SEL  (*(vu16 *)(IO_COMMON_BASE + 0x41110))       // Which buttons to override.
@@ -161,4 +162,40 @@ void linkPatchGame(void)
 bool linkIsPatched(void)
 {
     return g_patched;
+}
+
+static char *addHex(char *out, u32 val, u32 digits)
+{
+    while(digits-- != 0) *out++ = "0123456789ABCDEF"[val>>(digits * 4) & 0xF];
+    return out;
+}
+
+void linkShowError(void)
+{
+    G3Rfu *r = &g_tunnel.rfu;
+    if(!r->hasError) return;
+
+    // The first line is the reason, its 2 parameters and the state of the game. Then the last commands with their
+    // information and the time since the one before, oldest first. See RfuLog.
+    enum { COLUMNS = 4, ROWS = RFU_LOG_SIZE / COLUMNS, WIDTH = COLUMNS * 10 };
+    static char lines[1 + ROWS][WIDTH];
+    for(u32 i = 0; i < sizeof(lines); i++) ((char *)lines)[i] = ' ';
+    addHex(&lines[0][0], r->error[0] & 0xFFFF, 4);
+    addHex(&lines[0][5], r->error[1] & 0xFFFF, 4);
+    addHex(&lines[0][10], r->error[1]>>16, 4);
+    addHex(&lines[0][15], r->error[0]>>16, 4);
+    addHex(&lines[0][20], r->state, 1);
+    addHex(&lines[0][22], r->errorTime - r->log[(r->logCount - 1) % RFU_LOG_SIZE].time, 4);
+    for(u32 i = 0; i < RFU_LOG_SIZE; i++)
+    {
+        const RfuLog *l = &r->log[(r->logCount + i) % RFU_LOG_SIZE];
+        const u32 time = (i == 0 ? 0 : (u16)(l->time - r->log[(r->logCount + i - 1) % RFU_LOG_SIZE].time));
+        char *out = &lines[1 + i / COLUMNS][i % COLUMNS * 10];
+        out = addHex(out, l->command, 2);
+        out = addHex(out, l->info, 2);
+        *out++ = '+';
+        addHex(out, (time > 0xFFF ? 0xFFF : time), 3);
+    }
+    messageShowLines("Wireless error", lines[0], WIDTH, 1 + ROWS);
+    r->hasError = false;
 }

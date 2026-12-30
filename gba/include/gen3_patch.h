@@ -19,6 +19,7 @@ typedef struct
 	uint32_t wordsFirst;     // Ruby and Sapphire: recvCmds[word][player] instead of [player][word].
 	uint32_t rfuStatus;      // struct STWIStatus *gSTWIStatus. For the Wireless Adapter, 0 without support.
 	uint32_t rfuNumber;      // A byte of gRfuSIO32Id, which nothing else uses after the changes.
+	uint32_t rfuGame;        // struct RfuManager gRfu.
 } G3Vars;
 
 typedef struct
@@ -32,6 +33,7 @@ typedef struct
 	uint32_t rfuTimer;
 	G3Vars vars;             // Filled in by g3Patch().
 } G3ClientHeader;
+_Static_assert(sizeof(G3Vars) == 32 && sizeof(G3ClientHeader) == 60, "Change start.s, too.");
 
 // Returns whether it was one of the known games. Room is how much can be written behind rom.
 bool g3Patch(uint8_t *rom, uint32_t room);

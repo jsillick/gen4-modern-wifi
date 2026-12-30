@@ -392,6 +392,17 @@ static void rfuStartTimer(const RfuStatus *const s)
 	REG_IME = ime;
 }
 
+// If the game shows a communication error, the ARM11 can show the reason.
+static void rfuReportError(void)
+{
+	const volatile uint16_t *const game = (const volatile uint16_t*)g_header.vars.rfuGame; // struct RfuManager.
+	const uint32_t error = game[0xEE / 2] & 0xFF;
+	if(error == 0 || error > 3) return; // None or ignored.
+	const uint32_t words[2] = {game[0xA / 2] | (uint32_t)game[4 / 2]<<16, game[0x10 / 2] | (uint32_t)game[0x12 / 2]<<16};
+	uint32_t reply[RFU_MAX_WORDS], num;
+	rfuExchange(RFU_CMD_ERROR, words, 2, reply, &num);
+}
+
 // Instead of AgbRFU_checkID().
 uint32_t rfuCheckId(void)
 {
@@ -399,6 +410,7 @@ uint32_t rfuCheckId(void)
 	uint32_t reply[RFU_MAX_WORDS], num;
 	RfuStatus *const s = rfuStatus();
 	rfuStopTimer(s);
+	rfuReportError();
 	s->state = ST_SEND;
 	const int32_t result = rfuExchange(RFU_CMD_HELLO, 0, 0, reply, &num);
 	return (result == RFU_OK ? RFU_ID : 0);
@@ -411,6 +423,7 @@ uint32_t rfuStartCommand(void)
 	const uint32_t command = s->reqCommand;
 	s->txPacket[0] = RFU_HEADER | (uint32_t)s->reqLength<<8 | command;
 
+	rfuReportError();
 	uint32_t num = 0;
 	const int32_t result = rfuExchange(command, &s->txPacket[1], s->reqLength, &s->rxPacket[1], &num);
 	s->state = ST_COMPLETE;
@@ -441,6 +454,7 @@ void rfuTimer(void)
 	RfuStatus *const s = rfuStatus();
 	rfuStopTimer(s);
 	if(s->isMaster || s->state != ST_WAIT || s->sending) return;
+	rfuReportError();
 
 	uint32_t reply[RFU_MAX_WORDS], num = 0;
 	const int32_t event = (rfuHasEvent() ? rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num) : 0);

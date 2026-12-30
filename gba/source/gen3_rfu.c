@@ -34,6 +34,8 @@
 #define FRESH_MS      (400u)   // How long another parent can be found after its last packet.
 #define LOST_MS       (3000u)
 #define CONNECT_MS    (600u)
+#define PACE_MS       (10u)    // The game needs some time between data. Normally it gets one per frame.
+#define ERROR_MS      (15000u)
 #define RETRY_MS      (100u)   // Then the game hears which children don't have the data yet. It continues after that.
 #define FRAME_US      (16743u)
 
@@ -61,6 +63,12 @@ static void copy(void *const dst, const void *const src, const uint32_t size)
 static void clear(void *const dst, const uint32_t size)
 {
 	for(uint32_t i = 0; i < size; i++) ((uint8_t *)dst)[i] = 0;
+}
+
+static void addLog(G3Rfu *const r, const uint32_t command, const uint32_t info)
+{
+	if(r->hasError) return;
+	r->log[r->logCount++ % RFU_LOG_SIZE] = (RfuLog){(uint16_t)r->now, (uint8_t)command, (uint8_t)info};
 }
 
 static void setIdle(G3Rfu *const r)
@@ -159,30 +167,40 @@ static uint32_t connectStatus(const G3Rfu *const r)
 	return (r->state == RFU_ST_CONNECTING ? 1u : 2u)<<24;
 }
 
+// All children have the data up to this number.
+static uint32_t firstOut(const G3Rfu *const r)
+{
+	uint32_t first = r->seq;
+	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && (int32_t)(r->slots[i].acked - first) < 0) first = r->slots[i].acked;
+	return first;
+}
+
 // Returns false if there is no connection.
-static bool sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t num)
+static bool sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t num, const bool wait)
 {
 	const uint32_t room = (num != 0 ? (num - 1) * 4 : 0);
 	if(r->state == RFU_ST_PARENT)
 	{
 		uint32_t size = (num != 0 ? words[0] & 0x7Fu : 0);
 		if(size == 0) return true;
+		// Without the event the games don't wait until the last one has arrived. They repeat this data if it's lost, so
+		// keep space for the other one.
+		const uint32_t waiting = r->seq - firstOut(r);
+		if(waiting >= RFU_MAX_OUT - (wait ? 0 : 1)) return true;
+		RfuParentData *const d = &r->out[++r->seq % RFU_MAX_OUT];
 		if(room == 0)
 		{
 			// Only the size: With nothing to send the games do this regularly, so the children get an event and can send.
-			if(ackMask(r) != childMask(r)) return true; // The last data does the same and must arrive.
-			r->size    = 1;
-			r->data[0] = 0xFF;
-			r->seq++;
-			r->send = true;
-			return true;
+			d->size    = 1;
+			d->data[0] = 0xFF;
 		}
-		if(size > room) size = room;
-		if(size > RFU_PARENT_DATA) size = RFU_PARENT_DATA;
-		// If the last one has not arrived everywhere yet, it's replaced. The games only do this while they don't need it.
-		r->size = size;
-		copy(r->data, &words[1], size);
-		r->seq++;
+		else
+		{
+			if(size > room) size = room;
+			if(size > RFU_PARENT_DATA) size = RFU_PARENT_DATA;
+			d->size = size;
+			copy(d->data, &words[1], size);
+		}
 	}
 	else if(r->state == RFU_ST_CHILD)
 	{
@@ -228,6 +246,7 @@ static uint32_t receiveData(G3Rfu *const r, uint32_t *const words)
 		clear(out, (total + 3) & ~3u);
 		copy(out, d->data, total);
 		words[0] = total;
+		r->readTime = r->now;
 		r->send = true; // There is room again.
 	}
 	return 1 + (total + 3) / 4;
@@ -285,7 +304,6 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 			{
 				r->state = RFU_ST_PARENT;
 				r->session++;
-				r->size = 0;
 			}
 			r->open = true;
 			r->send = true;
@@ -329,7 +347,7 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 		case CMD_SEND:
 		case CMD_SEND_WAIT:
 			r->partial = false;
-			if(!sendData(r, words, num)) return refuse(words);
+			if(!sendData(r, words, num, command == CMD_SEND_WAIT)) return refuse(words);
 			break;
 		case CMD_WAIT:
 		case CMD_RESUME_WAIT:
@@ -385,7 +403,7 @@ static uint32_t findEvent(const G3Rfu *const r, uint32_t *const word, uint32_t *
 	if(r->state == RFU_ST_CHILD)
 	{
 		// The game answers all data, so it has to wait until there is space for the answer.
-		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND) return EV_DATA;
+		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND && r->now - r->readTime >= PACE_MS) return EV_DATA;
 		return (r->timeoutMs != 0 && waited >= r->timeoutMs ? EV_TIMEOUT : 0);
 	}
 	*word = r->lostSlots | (r->linkLost ? 0x100u : 0);
@@ -406,6 +424,7 @@ uint32_t rfuEvent(G3Rfu *const r, uint32_t *const word, uint32_t *const num)
 	{
 		r->waiting = false;
 		r->partial = (event == EV_DATA && *num != 0);
+		addLog(r, RFU_LOG_EVENT + (event & 0xF), *num);
 	}
 	return event;
 }
@@ -427,11 +446,25 @@ static void handleRequest(G3Rfu *const r, const uint32_t size)
 
 	uint32_t words[RFU_MAX_WORDS];
 	copy(words, &r->request[3], num * 4);
-	uint32_t result, replyNum;
+	uint32_t result, replyNum = 0;
 	if(r->request[0] == RFU_CMD_EVENT) result = rfuEvent(r, words, &replyNum);
+	else if(r->request[0] == RFU_CMD_ERROR)
+	{
+		// The game reports it with every command until it has cleaned up.
+		if(num == 2 && !r->hasError && (r->errorTime == 0 || r->now - r->errorTime >= ERROR_MS))
+		{
+			copy(r->error, words, sizeof(r->error));
+			r->hasError  = true;
+			r->errorTime = r->now;
+		}
+		result = RFU_OK;
+	}
 	else
 	{
+		const uint32_t size = words[0];
 		const int32_t res = rfuCommand(r, r->request[0], words, num);
+		if(res < 0) addLog(r, RFU_LOG_REFUSED, r->request[0]);
+		else        addLog(r, r->request[0], r->request[0] == CMD_RECEIVE ? words[0] | words[0]>>8 : (num != 0 ? size | size>>8 : (uint32_t)res));
 		result   = (res < 0 ? RFU_REFUSED : RFU_OK);
 		replyNum = (res < 0 ? 1 : (uint32_t)res);
 	}
@@ -482,6 +515,7 @@ uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
 	r->send     = false;
 	r->sendTime = now;
 
+	uint32_t size = RFU_PACKET_HEADER;
 	clear(p, sizeof(*p));
 	p->magic   = RFU_PACKET_MAGIC;
 	p->console = r->console;
@@ -492,9 +526,18 @@ uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
 	if(r->state == RFU_ST_PARENT)
 	{
 		p->open = r->open && freeSlot(r) != 0xFF;
-		p->seq  = r->seq;
-		p->size = (uint8_t)r->size;
-		copy(p->parentData, r->data, r->size);
+		p->seq  = firstOut(r) + 1;
+		uint32_t pos = 0;
+		for(uint32_t num = p->seq; num != r->seq + 1; num++)
+		{
+			const RfuParentData *const d = &r->out[num % RFU_MAX_OUT];
+			if(pos + 1 + d->size > RFU_OUT_BYTES) break;
+			p->parentData[pos++] = (uint8_t)d->size;
+			copy(&p->parentData[pos], d->data, d->size);
+			pos += d->size;
+			p->count++;
+		}
+		size = RFU_PACKET_HEADER + pos;
 		copy(p->game, r->game, sizeof(p->game));
 		for(uint32_t i = 0; i < RFU_SLOTS; i++)
 		{
@@ -509,11 +552,12 @@ uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
 		{
 			p->ack  = r->received;
 			p->seq  = r->acked;
-			p->size = (uint8_t)(r->own - r->acked);
-			for(uint32_t i = 0; i < p->size; i++) p->childData[i] = r->sent[(r->acked + i) % RFU_MAX_SEND];
+			p->count = (uint8_t)(r->own - r->acked);
+			for(uint32_t i = 0; i < p->count; i++) p->childData[i] = r->sent[(r->acked + i) % RFU_MAX_SEND];
+			size = RFU_PACKET_HEADER + p->count * sizeof(RfuChildData);
 		}
 	}
-	return sizeof(*p);
+	return (size + 3) & ~3u;
 }
 
 // Returns false for old packets.
@@ -574,13 +618,13 @@ static void fromChild(G3Rfu *const r, const RfuPacket *const p)
 	s->time = r->now;
 	if(p->state != RFU_ST_CHILD) return;
 	if((int32_t)(p->ack - s->acked) > 0 && (int32_t)(r->seq - p->ack) >= 0) s->acked = p->ack;
-	for(uint32_t i = 0; i < p->size && i < RFU_MAX_SEND; i++)
+	for(uint32_t i = 0; i < p->count && i < RFU_MAX_SEND; i++)
 	{
 		if(p->seq + i != s->received) continue;
 		if(s->received - s->read == RFU_QUEUE || p->childData[i].size > RFU_CHILD_DATA) break;
 		s->queue[s->received++ % RFU_QUEUE] = p->childData[i];
 	}
-	if(p->size != 0) r->send = true; // So the child hears that we have it.
+	if(p->count != 0) r->send = true; // So the child hears that we have it.
 }
 
 static void fromParent(G3Rfu *const r, const RfuPacket *const p)
@@ -609,19 +653,28 @@ static void fromParent(G3Rfu *const r, const RfuPacket *const p)
 	r->parentTime = r->now;
 	const uint32_t ack = p->slots[num].ack;
 	if((int32_t)(ack - r->acked) > 0 && (int32_t)(r->own - ack) >= 0) r->acked = ack;
-	// The number can jump if the parent has replaced its data. Without room the parent has to send it again.
-	if((int32_t)(p->seq - r->received) <= 0 || p->size > RFU_PARENT_DATA || r->queueIn - r->queueOut == RFU_QUEUE) return;
-	RfuParentData *const d = &r->queue[r->queueIn++ % RFU_QUEUE];
-	d->size = p->size;
-	copy(d->data, p->parentData, p->size);
-	r->received = p->seq;
-	r->send     = true;
+	uint32_t pos = 0;
+	for(uint32_t i = 0; i < p->count && pos < RFU_OUT_BYTES; i++)
+	{
+		const uint32_t size = p->parentData[pos++];
+		if(size > RFU_PARENT_DATA || pos + size > RFU_OUT_BYTES) return;
+		if(p->seq + i == r->received + 1 && r->queueIn - r->queueOut != RFU_QUEUE) // Without room the parent sends it again.
+		{
+			RfuParentData *const d = &r->queue[r->queueIn++ % RFU_QUEUE];
+			d->size = size;
+			copy(d->data, &p->parentData[pos], size);
+			r->received++;
+			addLog(r, RFU_LOG_DATA, r->received);
+		}
+		pos += size;
+	}
+	if(p->count != 0) r->send = true;
 }
 
 void rfuReceive(G3Rfu *const r, const uint32_t now, const RfuPacket *const p, const uint32_t size)
 {
 	r->now = now;
-	if(size != sizeof(*p) || p->magic != RFU_PACKET_MAGIC || p->console == r->console || !updatePeer(r, p)) return;
+	if(size < RFU_PACKET_HEADER || size > sizeof(*p) || p->magic != RFU_PACKET_MAGIC || p->console == r->console || !updatePeer(r, p)) return;
 
 	if(r->state == RFU_ST_PARENT) fromChild(r, p);
 	else if((r->state == RFU_ST_CONNECTING && p->id == r->parent) || r->state == RFU_ST_CHILD) fromParent(r, p);
