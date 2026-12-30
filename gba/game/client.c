@@ -397,7 +397,7 @@ static void rfuReportError(void)
 {
 	const volatile uint16_t *const game = (const volatile uint16_t*)g_header.vars.rfuGame; // struct RfuManager.
 	const uint32_t error = game[0xEE / 2] & 0xFF;
-	if(error == 0 || error > 3) return; // None or ignored.
+	if(error != 1 && error != 2) return; // None, or the players leave normally.
 	const uint32_t words[2] = {game[0xA / 2] | (uint32_t)game[4 / 2]<<16, game[0x10 / 2] | (uint32_t)game[0x12 / 2]<<16};
 	uint32_t reply[RFU_MAX_WORDS], num;
 	rfuExchange(RFU_CMD_ERROR, words, 2, reply, &num);
