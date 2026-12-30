@@ -89,7 +89,7 @@ static void init(Console *const c, const uint32_t i)
 	CHECK(num == 0);
 }
 
-static void receiveParent(Console *const c)
+static void receiveParent(Console *const c, const bool partial)
 {
 	uint32_t num;
 	const uint32_t *const w = command(c, 0x26, NULL, 0, &num);
@@ -98,7 +98,7 @@ static void receiveParent(Console *const c)
 	{
 		const uint32_t size = w[0]>>(8 + i * 5) & 31;
 		if(size == 0) continue;
-		CHECK(size == 14);
+		CHECK(size == 14 && !partial); // The games would ignore it.
 		uint32_t v[3];
 		memcpy(v, data, 12);
 		CHECK(v[0] == c->got[i]++);
@@ -149,7 +149,7 @@ static void parentFrame(Console *const c, const uint32_t children)
 		else if(c->sent < FRAMES) sendParent(c);
 		else c->step = 3;
 	}
-	else if(c->step == 3) receiveParent(c);
+	else if(c->step == 3) receiveParent(c, false);
 }
 
 static void childFrame(Console *const c, const uint32_t i)
@@ -196,7 +196,7 @@ static void event(Console *const c, const uint32_t i, const uint32_t children)
 		CHECK(ev == 0x28);
 		c->unfinished = num != 0 && word != (1u<<children) - 1;
 		g_retries += c->unfinished;
-		receiveParent(c);
+		receiveParent(c, num != 0);
 	}
 	else
 	{

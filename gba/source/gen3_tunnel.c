@@ -171,11 +171,12 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
 
     if(!t->linked)
     {
-        if(in != G3_ENTER && in != G3_ENTER_RFU) return false;
+        if(in != G3_ENTER && in != G3_ENTER_RFU && in != G3_ENTER_EVENT) return false;
         t->linked = true;
         t->isRfu = (in == G3_ENTER_RFU);
         t->pos = 0;
         t->out = G3_ENTERED;
+        if(in == G3_ENTER_EVENT) t->out = (rfuHasEvent(&t->rfu) ? G3_EVENT_READY : G3_EVENT_NONE);
     }
     else if(((in ^ t->out) & G3_STROBE) != 0)
     {

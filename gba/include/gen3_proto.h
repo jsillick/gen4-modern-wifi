@@ -27,6 +27,11 @@
 #define G3_ENTER      (0x2C3u)
 #define G3_ENTERED    (0x23Cu)
 #define G3_ENTER_RFU  (0x2A5u) // Instead of G3_ENTER, for the Wireless Adapter.
+// The same, but only asks if there is an event (see RFU_CMD_EVENT). The answer is one of the other 2 and nothing follows.
+// The game does this about once per ms while its interrupts have to wait, so it must be short.
+#define G3_ENTER_EVENT (0x299u)
+#define G3_EVENT_NONE  (0x25Au)
+#define G3_EVENT_READY (0x2DBu)
 
 #define G3_WORDS      (8u)
 #define G3_PLAYERS    (2u)

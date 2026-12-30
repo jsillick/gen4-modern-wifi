@@ -80,6 +80,7 @@ static void reset(G3Rfu *const r)
 	r->maxChildren = RFU_SLOTS;
 	r->timeoutMs   = 0;
 	r->waiting     = false;
+	r->partial     = false;
 	r->lostSlots   = 0;
 }
 
@@ -207,6 +208,9 @@ static uint32_t receiveData(G3Rfu *const r, uint32_t *const words)
 	if(r->state == RFU_ST_PARENT)
 	{
 		clear(out, RFU_SLOTS * RFU_CHILD_DATA);
+		// The game doesn't look at the answers if not all children have its data. They would be lost and it would stop
+		// with an error because of the missing numbers. So it gets them when the data has arrived.
+		if(r->partial) return 1;
 		for(uint32_t i = 0; i < RFU_SLOTS; i++)
 		{
 			RfuSlot *const s = &r->slots[i];
@@ -324,6 +328,7 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 
 		case CMD_SEND:
 		case CMD_SEND_WAIT:
+			r->partial = false;
 			if(!sendData(r, words, num)) return refuse(words);
 			break;
 		case CMD_WAIT:
@@ -362,37 +367,46 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 	return 0;
 }
 
-uint32_t rfuEvent(G3Rfu *const r, uint32_t *const word, uint32_t *const num)
+static uint32_t findEvent(const G3Rfu *const r, uint32_t *const word, uint32_t *const num)
 {
 	*num = 0;
 	if(!r->waiting) return 0;
 
-	uint32_t event = 0;
 	const uint32_t waited = r->now - r->waitTime;
 	if(r->state == RFU_ST_PARENT)
 	{
 		const uint32_t mask = childMask(r), acked = ackMask(r);
-		if(acked == mask) event = EV_DATA;
-		else if(waited >= RETRY_MS)
-		{
-			event = EV_DATA;
-			*word = acked;
-			*num  = 1;
-		}
+		if(acked == mask) return EV_DATA;
+		if(waited < RETRY_MS) return 0;
+		*word = acked;
+		*num  = 1;
+		return EV_DATA;
 	}
-	else if(r->state == RFU_ST_CHILD)
+	if(r->state == RFU_ST_CHILD)
 	{
 		// The game answers all data, so it has to wait until there is space for the answer.
-		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND) event = EV_DATA;
-		else if(r->timeoutMs != 0 && waited >= r->timeoutMs) event = EV_TIMEOUT;
+		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND) return EV_DATA;
+		return (r->timeoutMs != 0 && waited >= r->timeoutMs ? EV_TIMEOUT : 0);
 	}
-	else
+	*word = r->lostSlots | (r->linkLost ? 0x100u : 0);
+	*num  = 1;
+	return EV_DISCONNECTED;
+}
+
+bool rfuHasEvent(const G3Rfu *const r)
+{
+	uint32_t word, num;
+	return findEvent(r, &word, &num) != 0;
+}
+
+uint32_t rfuEvent(G3Rfu *const r, uint32_t *const word, uint32_t *const num)
+{
+	const uint32_t event = findEvent(r, word, num);
+	if(event != 0)
 	{
-		event = EV_DISCONNECTED;
-		*word = r->lostSlots | (r->linkLost ? 0x100u : 0);
-		*num  = 1;
+		r->waiting = false;
+		r->partial = (event == EV_DATA && *num != 0);
 	}
-	if(event != 0) r->waiting = false;
 	return event;
 }
 

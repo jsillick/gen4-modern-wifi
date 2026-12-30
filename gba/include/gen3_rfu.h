@@ -132,6 +132,7 @@ typedef struct
 	uint8_t lostSlots;
 
 	bool waiting;              // The game waits for an event.
+	bool partial;              // The last event said that not all children have the data.
 	uint32_t waitTime;
 
 	bool send;
@@ -150,6 +151,7 @@ void rfuInit(G3Rfu *r, uint32_t console, uint32_t random);
 int32_t rfuCommand(G3Rfu *r, uint32_t command, uint32_t *words, uint32_t num);
 // While the game waits: Returns the command that the adapter sends or 0 if nothing has happened. *num is 0 or 1.
 uint32_t rfuEvent(G3Rfu *r, uint32_t *word, uint32_t *num);
+bool rfuHasEvent(const G3Rfu *r); // Whether rfuEvent() would return one.
 
 // Byte number pos of an exchange. Returns our byte.
 uint32_t rfuByte(G3Rfu *r, uint32_t pos, uint32_t in);

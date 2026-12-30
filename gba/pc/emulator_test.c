@@ -8,6 +8,12 @@
 //   <frame> end
 // The saves are not changed.
 //
+// In the emulator the other processor answers immediately. On a 3DS it doesn't, which these environment variables simulate:
+//   LATENCY: Cycles of the GBA for each answer (16.78 per us).
+//   PAUSE, PAUSE_EVERY: How long it doesn't answer at all and how often that happens, in us.
+//   STALL, STALL_EVERY: The same for the network, in ms. All packets of this time arrive late.
+// At the end it prints how long the sound interrupt had to wait.
+//
 // With real games it starts the link test screen that is still in all of them. That uses the same code as a trade: Both
 // games exchange the data of the players and then a big block from each side. With fake_game.gba it compares all received commands.
 
@@ -58,7 +64,9 @@ typedef struct
 	uint32_t testScreen;
 	G3Tunnel tunnel;
 	uint16_t buttons, last;
-	uint32_t maxLines;      // Not measured by the game.
+	uint64_t stepTime;
+	uint64_t soundTime;     // When the interrupt for the sound was requested or 0.
+	uint32_t soundMax, soundLate;
 	mColor video[240 * 160];
 	uint8_t *rom;
 	char title[13];
@@ -69,12 +77,23 @@ typedef struct { uint32_t time, size; union { G3Packet cable; RfuPacket rfu; } p
 static Console g_con[2];
 static Flying g_net[2][256];
 static uint32_t g_num[2], g_now, g_loss, g_delay;
+static uint32_t g_latency, g_pause, g_pauseEvery, g_stall, g_stallEvery;
+
+static uint32_t getNumber(const char *const name)
+{
+	const char *const val = getenv(name);
+	return (val != NULL ? atoi(val) : 0);
+}
 
 // The answer arrives one read late, like from another processor.
 static uint16_t readKeys(struct mKeyCallback *const cb)
 {
 	Console *const c = (Console*)cb;
 	const uint16_t pressed = c->last;
+	const uint64_t time = mTimingGlobalTime(&c->gba->timing);
+	if(time - c->stepTime < g_latency) return pressed;
+	if(g_pauseEvery != 0 && (time + (c - g_con) * 30000) % (g_pauseEvery * 16) < g_pause * 16) return pressed;
+	c->stepTime = time;
 	uint32_t out = 0;
 	c->last = g3Step(&c->tunnel, c->gba->memory.io[GBA_REG_KEYCNT>>1], &out) ? out : c->buttons;
 	return pressed;
@@ -130,9 +149,10 @@ static bool load(Console *const c, const char *const path, const char *const sav
 
 static void network(void)
 {
+	const uint32_t stall = (g_stallEvery != 0 && g_now % g_stallEvery < g_stall ? g_stall - g_now % g_stallEvery : 0);
 	for(int i = 0; i < 2; i++)
 	{
-		Flying new = {.time = g_now + g_delay + (g_delay ? rand() % g_delay : 0)};
+		Flying new = {.time = g_now + stall + g_delay + (g_delay ? rand() % g_delay : 0)};
 		new.size = g3Send(&g_con[i].tunnel, g_now, &new.p.cable);
 		if(new.size == 0) new.size = rfuSend(&g_con[i].tunnel.rfu, g_now, &new.p.rfu);
 		if(new.size != 0 && (uint32_t)(rand() % 100) >= g_loss && g_num[i] < 256) g_net[i][g_num[i]++] = new;
@@ -190,12 +210,35 @@ static void screenshots(const char *const prefix, const uint32_t frame)
 }
 
 // Both processors run 1 ms at a time, so they can wait for each other.
+static void checkSound(Console *const c)
+{
+	const bool wait = (c->gba->memory.io[GBA_REG_IF >> 1] & 4) != 0 && c->gba->memory.io[GBA_REG_IE>>1] != 0;
+	const uint64_t time = mTimingGlobalTime(&c->gba->timing);
+	if(wait == (c->soundTime != 0)) return;
+	if(!wait)
+	{
+		const uint32_t late = (time - c->soundTime) / 16;
+		if(late > c->soundMax) c->soundMax = late;
+		if(late > 200) c->soundLate++;
+	}
+	c->soundTime = (wait ? time : 0);
+}
+
+static void printSound(void)
+{
+	for(int i = 0; i < 2; i++) printf("Console %d: sound interrupt up to %u us late, %u times more than 200 us\n", i + 1, g_con[i].soundMax, g_con[i].soundLate);
+}
+
 static void runFrame(const uint32_t frame)
 {
 	for(uint32_t ms = 0; ms < 17; ms++)
 	{
 		const uint64_t end = (uint64_t)frame * FRAME_CYCLES + (ms + 1) * FRAME_CYCLES / 17;
-		for(int i = 0; i < 2; i++) while(mTimingGlobalTime(&g_con[i].gba->timing) < end) g_con[i].core->step(g_con[i].core);
+		for(int i = 0; i < 2; i++) while(mTimingGlobalTime(&g_con[i].gba->timing) < end)
+		{
+			g_con[i].core->step(g_con[i].core);
+			checkSound(&g_con[i]);
+		}
 		g_now++;
 		network();
 	}
@@ -284,6 +327,12 @@ int main(int argc, char **argv)
 	g_loss  = argc > 3 ? atoi(argv[3]) : 0;
 	g_delay = argc > 4 ? atoi(argv[4]) : 2;
 	const char *const shots = argc > 5 ? argv[5] : NULL;
+	g_latency    = getNumber("LATENCY");
+	g_pause      = getNumber("PAUSE");
+	g_pauseEvery = getNumber("PAUSE_EVERY");
+	g_stall      = getNumber("STALL");
+	g_stallEvery = getNumber("STALL_EVERY");
+	atexit(printSound);
 
 	static struct mLogger logger = {.log = noLog};
 	mLogSetDefaultLogger(&logger);

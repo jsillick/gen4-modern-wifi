@@ -26,7 +26,9 @@
 #define RELEASE_LINES (120u)       // About 7.6 ms. The ARM11 can pause for 5 ms.
 
 #define RFU_TRIES     (3u)
-#define EVENT_TICKS   (16u)        // Of 61 us. How often to ask for events.
+#define EVENT_TICKS   (16u)        // Of 61 us. Pause before the game asks for an event (again).
+#define EVENT_LINES   (4u)         // How long to wait for the answer, about 250 us.
+#define IRQ_VCOUNT    (4u)
 #define TM_START      (0xC3u)      // Counts every 1024 cycles, with interrupt.
 
 enum { START0 = 0, START1, HANDSHAKE, INIT_TIMER, ESTABLISHED }; // Of the game.
@@ -303,12 +305,57 @@ static int32_t rfuTry(const uint32_t command, const uint32_t number, const uint3
 	return (ok ? result : -1);
 }
 
+// This code runs in the main program and in interrupts, and an exchange can't be interrupted by another one. Only the
+// interrupt that restarts the sound is allowed, because it can't wait. The game allows it in all others, too.
+static uint32_t blockInterrupts(void)
+{
+	const uint32_t ime = REG_IME;
+	REG_IME = 0;
+	const uint32_t ie = REG_IE;
+	REG_IE  = ie & IRQ_VCOUNT;
+	REG_IME = ime;
+	return ie;
+}
+
+static void allowInterrupts(const uint32_t ie)
+{
+	const uint32_t ime = REG_IME;
+	REG_IME = 0;
+	REG_IE  = ie;
+	REG_IME = ime;
+}
+
+// If the ARM11 is busy, this gives up to not stop the game.
+static bool rfuHasEvent(void)
+{
+	const uint32_t ie = blockInterrupts();
+	REG_KEYCNT = G3_ENTER_EVENT;
+	uint32_t in, line = REG_VCOUNT, lines = 0;
+	do
+	{
+		in = readInput();
+		const uint32_t now = REG_VCOUNT;
+		if(now != line) lines++;
+		line = now;
+	} while(in != G3_EVENT_NONE && in != G3_EVENT_READY && lines < EVENT_LINES);
+	if(lines >= EVENT_LINES)
+	{
+		// The answer can come in this moment. Then the game must not read it as buttons.
+		REG_KEYCNT = 0;
+		line = REG_VCOUNT;
+		while(((REG_VCOUNT + 228 - line) % 228) < 2);
+		in = readInput();
+		if(in != G3_EVENT_NONE && in != G3_EVENT_READY) in = 0;
+	}
+	release(in);
+	allowInterrupts(ie);
+	return in == G3_EVENT_READY;
+}
+
 static int32_t rfuExchange(const uint32_t command, const uint32_t *const words, const uint32_t num,
                            uint32_t *const reply, uint32_t *const replyNum)
 {
-	// This runs in the main program and in interrupts. An exchange can't be interrupted by another one.
-	const uint16_t ime = REG_IME;
-	REG_IME = 0;
+	const uint32_t ie = blockInterrupts();
 	volatile uint8_t *const number = (volatile uint8_t*)g_header.vars.rfuNumber;
 	const uint32_t cur = (*number + 1) & 0xFF;
 	*number = (uint8_t)cur;
@@ -322,7 +369,7 @@ static int32_t rfuExchange(const uint32_t command, const uint32_t *const words, 
 		}
 		result = rfuTry(command, cur, words, num, reply, replyNum);
 	}
-	REG_IME = ime;
+	allowInterrupts(ie);
 	return result;
 }
 
@@ -330,6 +377,13 @@ static void rfuStopTimer(const RfuStatus *const s)
 {
 	REG_TM_CNT(s->timer)   = 0;
 	REG_TM_COUNT(s->timer) = 0;
+}
+
+static void rfuStartTimer(const RfuStatus *const s)
+{
+	REG_TM_CNT(s->timer)   = 0;
+	REG_TM_COUNT(s->timer) = 0x10000u - EVENT_TICKS;
+	REG_TM_CNT(s->timer)   = TM_START;
 }
 
 // Instead of AgbRFU_checkID().
@@ -368,9 +422,7 @@ uint32_t rfuStartCommand(void)
 			s->reqLength = 0;
 			const uint16_t ime = REG_IME;
 			REG_IME = 0;
-			REG_TM_CNT(s->timer)   = 0;
-			REG_TM_COUNT(s->timer) = 0x10000u - EVENT_TICKS;
-			REG_TM_CNT(s->timer)   = TM_START;
+			rfuStartTimer(s);
 			REG_IE |= 8u<<s->timer;
 			REG_IME = ime;
 		}
@@ -391,8 +443,12 @@ void rfuTimer(void)
 	}
 
 	uint32_t reply[RFU_MAX_WORDS], num = 0;
-	const int32_t event = rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num);
-	if(event <= 0) return; // Asks again later.
+	const int32_t event = (rfuHasEvent() ? rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num) : 0);
+	if(event <= 0)
+	{
+		rfuStartTimer(s); // Asks again later. Starting from now, so the game always gets some time.
+		return;
+	}
 
 	rfuStopTimer(s);
 	s->rxPacket[0] = RFU_HEADER | num<<8 | (uint32_t)event;

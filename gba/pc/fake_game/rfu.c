@@ -109,7 +109,8 @@ int main(void)
 	s->timer    = 3;
 	s->isMaster = 1;
 	*(volatile uint32_t*)0x3007FFC = (uint32_t)interrupt;
-	*(volatile uint16_t*)0x4000200 = 0x40; // Timer 3.
+	*(volatile uint16_t*)0x4000004 = 150<<8 | 0x20; // The games restart the sound in line 150.
+	*(volatile uint16_t*)0x4000200 = 0x44; // Timer 3 and VCount.
 	*(volatile uint16_t*)0x4000208 = 1;
 	while(DATA->role == 0) waitFrame();
 
@@ -175,7 +176,9 @@ __asm__(".section .slot1, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
 
 // Calls the handler in system mode, because the stack for interrupts is too small.
 __asm__(".text\n.arm\n.global interrupt\ninterrupt:\n"
-        "mov r0, #0x4000000\nadd r0, r0, #0x200\nmov r1, #0x40\nstrh r1, [r0, #2]\n"
+        "mov r0, #0x4000000\nadd r0, r0, #0x200\n"
+        "ldrh r1, [r0, #2]\ntst r1, #4\nmovne r1, #4\nstrneh r1, [r0, #2]\nbxne lr\n"
+        "mov r1, #0x40\nstrh r1, [r0, #2]\n"
         "ldrh r1, [r0]\nmrs r2, spsr\npush {r0-r2, lr}\nbic r3, r1, #0x40\nstrh r3, [r0]\n"
         "msr cpsr_c, #0x1F\npush {lr}\nldr r0, =timer\nmov lr, pc\nbx r0\npop {lr}\n"
         "msr cpsr_c, #0x92\npop {r0-r2, lr}\nstrh r1, [r0]\nmsr spsr_cf, r2\nbx lr\n.pool\n");
