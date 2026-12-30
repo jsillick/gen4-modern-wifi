@@ -19,6 +19,7 @@
 #define REG_TM_COUNT(t) (*(volatile uint16_t*)(0x4000100 + (t) * 4))
 #define REG_TM_CNT(t) (*(volatile uint16_t*)(0x4000102 + (t) * 4))
 #define REG_IE        (*(volatile uint16_t*)0x4000200)
+#define REG_IF        (*(volatile uint16_t*)0x4000202)
 #define REG_IME       (*(volatile uint16_t*)0x4000208)
 
 #define TIMEOUT_LINES (228u * 6) // For one byte, in lines of the display. About 100 ms.
@@ -381,9 +382,14 @@ static void rfuStopTimer(const RfuStatus *const s)
 
 static void rfuStartTimer(const RfuStatus *const s)
 {
-	REG_TM_CNT(s->timer)   = 0;
+	const uint16_t ime = REG_IME;
+	REG_IME = 0;
+	rfuStopTimer(s);
+	REG_IF = 8u<<s->timer; // An old one from a long exchange would come immediately.
 	REG_TM_COUNT(s->timer) = 0x10000u - EVENT_TICKS;
 	REG_TM_CNT(s->timer)   = TM_START;
+	REG_IE |= 8u<<s->timer;
+	REG_IME = ime;
 }
 
 // Instead of AgbRFU_checkID().
@@ -393,8 +399,8 @@ uint32_t rfuCheckId(void)
 	uint32_t reply[RFU_MAX_WORDS], num;
 	RfuStatus *const s = rfuStatus();
 	rfuStopTimer(s);
-	const int32_t result = rfuExchange(RFU_CMD_HELLO, 0, 0, reply, &num);
 	s->state = ST_SEND;
+	const int32_t result = rfuExchange(RFU_CMD_HELLO, 0, 0, reply, &num);
 	return (result == RFU_OK ? RFU_ID : 0);
 }
 
@@ -420,15 +426,12 @@ uint32_t rfuStartCommand(void)
 			s->isMaster  = 0;
 			s->state     = ST_WAIT;
 			s->reqLength = 0;
-			const uint16_t ime = REG_IME;
-			REG_IME = 0;
-			rfuStartTimer(s);
-			REG_IE |= 8u<<s->timer;
-			REG_IME = ime;
 		}
 	}
 	s->sending = 0;
 	if(s->callbackM != 0) s->callbackM(command, s->error);
+	// Only now, because the game sends the next commands when there is an event.
+	if(s->isMaster == 0 && s->state == ST_WAIT) rfuStartTimer(s);
 	return 0;
 }
 
@@ -436,11 +439,8 @@ uint32_t rfuStartCommand(void)
 void rfuTimer(void)
 {
 	RfuStatus *const s = rfuStatus();
-	if(s->isMaster || s->state != ST_WAIT)
-	{
-		rfuStopTimer(s);
-		return;
-	}
+	rfuStopTimer(s);
+	if(s->isMaster || s->state != ST_WAIT || s->sending) return;
 
 	uint32_t reply[RFU_MAX_WORDS], num = 0;
 	const int32_t event = (rfuHasEvent() ? rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num) : 0);
@@ -450,7 +450,6 @@ void rfuTimer(void)
 		return;
 	}
 
-	rfuStopTimer(s);
 	s->rxPacket[0] = RFU_HEADER | num<<8 | (uint32_t)event;
 	if(num != 0) s->rxPacket[1] = reply[0];
 	s->reqCommand = (uint8_t)event;

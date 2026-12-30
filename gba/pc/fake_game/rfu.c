@@ -41,6 +41,7 @@ static uint32_t command(const uint32_t cmd, const uint32_t *const words, const u
 {
 	Status *const s = STATUS;
 	if(!s->isMaster) DATA->errors |= 1;
+	if(s->sending) DATA->errors |= 64; // The library stops with an error then.
 	s->sending    = 1;
 	s->reqCommand = cmd;
 	s->reqLength  = num;
