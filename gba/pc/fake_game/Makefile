@@ -12,4 +12,4 @@ $(OUT)/fake_rfu.gba: rfu.c
 $(OUT)/%.gba: start.s linker.ld
 	$(PREFIX)gcc $(CFLAGS) -nostartfiles -T linker.ld $(filter %.s %.c,$^) -lc -lgcc -o $(@:.gba=.elf)
 	$(PREFIX)objcopy -O binary $(@:.gba=.elf) $@
-	gbafix $@ "-t$(if $(findstring rfu,$@),FAKE RFU,FAKE GAME)" -cBPEE -m01
+	gbafix $@ "-t$(if $(findstring rfu,$(notdir $@)),FAKE RFU,FAKE GAME)" -cBPEE -m01
