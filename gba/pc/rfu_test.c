@@ -292,8 +292,44 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 	return time;
 }
 
+// The connection ends while the game thinks it still exists. No command may be refused.
+static void lostTest(const bool parent)
+{
+	static G3Rfu a, b;
+	static RfuPacket p;
+	uint32_t w[RFU_MAX_WORDS], num, size;
+	rfuInit(&a, 1, 0x1111);
+	rfuInit(&b, 2, 0x2222);
+	const uint32_t config = 0x003C0420;
+	w[0] = config; rfuCommand(&a, 0x17, w, 1);
+	w[0] = config; rfuCommand(&b, 0x17, w, 1);
+	rfuCommand(&a, 0x19, w, 0);
+	uint32_t now = 1000;
+	for(; now < 1300; now += 5)
+	{
+		if((size = rfuSend(&a, now, &p)) != 0) rfuReceive(&b, now, &p, size);
+		if(now == 1100) { w[0] = a.id; CHECK(rfuCommand(&b, 0x1F, w, 1) == 0); }
+		if((size = rfuSend(&b, now, &p)) != 0) rfuReceive(&a, now, &p, size);
+	}
+	CHECK(b.state == RFU_ST_CHILD);
+	CHECK(rfuCommand(&a, 0x1B, w, 0) == 1 && a.state == RFU_ST_PARENT);
+	G3Rfu *const r = parent ? &a : &b;
+	for(; now < 6000; now += 5) rfuSend(r, now, &p);
+	if(parent) { w[0] = 1; rfuCommand(r, 0x30, w, 1); }
+	CHECK(r->state == RFU_ST_IDLE);
+	CHECK(rfuCommand(r, 0x26, w, 0) == 1 && w[0] == 0);
+	w[0] = 4 | 4<<8; w[1] = 1;
+	CHECK(rfuCommand(r, 0x24, w, 2) == 0);
+	w[0] = 4 | 4<<8; w[1] = 1;
+	CHECK(rfuCommand(r, 0x25, w, 2) == 0);
+	const uint32_t event = rfuEvent(r, w, &num);
+	CHECK(parent ? event == 0x28 && num == 0 : event == 0x29 && num == 1 && w[0] == 0x101);
+}
+
 int main(int argc, char **argv)
 {
+	lostTest(false);
+	lostTest(true);
 	const uint32_t seeds = argc > 1 ? (uint32_t)atoi(argv[1]) : 5;
 	static const struct { uint32_t consoles, loss, delay, jitter; } tests[] =
 	{

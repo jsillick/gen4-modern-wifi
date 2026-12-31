@@ -175,17 +175,17 @@ static uint32_t firstOut(const G3Rfu *const r)
 }
 
 // Returns false if there is no connection.
-static bool sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t num, const bool wait)
+static void sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t num, const bool wait)
 {
 	const uint32_t room = (num != 0 ? (num - 1) * 4 : 0);
 	if(r->state == RFU_ST_PARENT)
 	{
 		uint32_t size = (num != 0 ? words[0] & 0x7Fu : 0);
-		if(size == 0) return true;
+		if(size == 0) return;
 		// Without the event the games don't wait until the last one has arrived. They repeat this data if it's lost, so
 		// keep space for the other one.
 		const uint32_t waiting = r->seq - firstOut(r);
-		if(waiting >= RFU_MAX_OUT - (wait ? 0 : 1)) return true;
+		if(waiting >= RFU_MAX_OUT - (wait ? 0 : 1)) return;
 		RfuParentData *const d = &r->out[++r->seq % RFU_MAX_OUT];
 		if(room == 0)
 		{
@@ -205,16 +205,15 @@ static bool sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t
 	{
 		uint32_t size = (num != 0 ? words[0]>>(8 + r->slot * 5) & 0x1Fu : 0);
 		if(size > room) size = room;
-		if(size == 0) return true;
+		if(size == 0) return;
 		if(size > RFU_CHILD_DATA) size = RFU_CHILD_DATA;
 		if(r->own - r->acked == RFU_MAX_SEND) r->own--; // Replaces the newest one.
 		RfuChildData *const d = &r->sent[r->own++ % RFU_MAX_SEND];
 		d->size = (uint8_t)size;
 		copy(d->data, &words[1], size);
 	}
-	else return false;
+	else return;
 	r->send = true;
-	return true;
 }
 
 static uint32_t receiveData(G3Rfu *const r, uint32_t *const words)
@@ -301,7 +300,8 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 			if(r->state == RFU_ST_CHILD || r->state == RFU_ST_CONNECTING) return refuse(words);
 			if(r->state == RFU_ST_IDLE)
 			{
-				r->state = RFU_ST_PARENT;
+				r->state     = RFU_ST_PARENT;
+				r->lostSlots = 0;
 				r->session++;
 			}
 			r->open = true;
@@ -343,17 +343,17 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 			words[0] = connectStatus(r);
 			return 1;
 
+		// The connection can end between two commands of the game. A refused command would stop it with a communication
+		// error. Without it the game gets no data and then the event that the connection has ended, which it can handle.
 		case CMD_SEND:
 		case CMD_SEND_WAIT:
 			r->partial = false;
-			if(!sendData(r, words, num, command == CMD_SEND_WAIT)) return refuse(words);
+			sendData(r, words, num, command == CMD_SEND_WAIT);
 			break;
 		case CMD_WAIT:
 		case CMD_RESUME_WAIT:
-			if(r->state != RFU_ST_PARENT && r->state != RFU_ST_CHILD) return refuse(words);
 			break;
 		case CMD_RECEIVE:
-			if(r->state != RFU_ST_PARENT && r->state != RFU_ST_CHILD) return refuse(words);
 			return (int32_t)receiveData(r, words);
 
 		case CMD_DISCONNECT:
@@ -405,6 +405,7 @@ static uint32_t findEvent(const G3Rfu *const r, uint32_t *const word, uint32_t *
 		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND && r->now - r->readTime >= PACE_MS) return EV_DATA;
 		return (r->timeoutMs != 0 && waited >= r->timeoutMs ? EV_TIMEOUT : 0);
 	}
+	if(r->lostSlots == 0) return EV_DATA; // It was a parent and there are no children to wait for.
 	*word = r->lostSlots | (r->linkLost ? 0x100u : 0);
 	*num  = 1;
 	return EV_DISCONNECTED;
