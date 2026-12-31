@@ -35,7 +35,6 @@
 #define LOST_MS       (3000u)
 #define CONNECT_MS    (600u)
 #define PACE_MS       (10u)    // The game needs some time between data. Normally it gets one per frame.
-#define ERROR_MS      (15000u)
 #define RETRY_MS      (100u)   // Then the game hears which children don't have the data yet. It continues after that.
 #define FRAME_US      (16743u)
 
@@ -450,8 +449,7 @@ static void handleRequest(G3Rfu *const r, const uint32_t size)
 	if(r->request[0] == RFU_CMD_EVENT) result = rfuEvent(r, words, &replyNum);
 	else if(r->request[0] == RFU_CMD_ERROR)
 	{
-		// The game reports it with every command until it has cleaned up.
-		if(num == 2 && !r->hasError && (r->errorTime == 0 || r->now - r->errorTime >= ERROR_MS))
+		if(num == 2 && !r->hasError)
 		{
 			copy(r->error, words, sizeof(r->error));
 			r->hasError  = true;
@@ -678,4 +676,15 @@ void rfuReceive(G3Rfu *const r, const uint32_t now, const RfuPacket *const p, co
 
 	if(r->state == RFU_ST_PARENT) fromChild(r, p);
 	else if((r->state == RFU_ST_CONNECTING && p->id == r->parent) || r->state == RFU_ST_CHILD) fromParent(r, p);
+}
+
+uint32_t rfuSendLog(G3Rfu *const r, const uint32_t now, RfuLogPacket *const p)
+{
+	if(r->logSent == r->logCount && r->errorTime == 0) return 0;
+	if(now - r->logTime < (r->logSent == r->logCount ? 1000u : 60u)) return 0; // Broadcasts get lost, so send all of it several times.
+	r->logTime = now;
+	r->logSent = r->logCount;
+	*p = (RfuLogPacket){PEER_LOG_MAGIC, r->console, now, r->state, r->hasError || r->errorTime != 0, r->id, {r->error[0], r->error[1]}, r->logCount, {{0}}};
+	copy(p->log, r->log, sizeof(p->log));
+	return sizeof(*p);
 }

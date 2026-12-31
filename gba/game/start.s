@@ -11,4 +11,5 @@ g_header:
 	.word rfuCheckId
 	.word rfuStartCommand
 	.word rfuTimer
-	.space 32
+	.word rfuSetError
+	.space 36

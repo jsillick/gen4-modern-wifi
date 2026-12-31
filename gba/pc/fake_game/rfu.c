@@ -8,6 +8,8 @@
 #define START_COMMAND ((uint32_t (*)(void))(0x082E3428 | 1))
 #define CHECK_ID      ((uint32_t (*)(uint32_t))(0x082E6D6C | 1))
 #define GET_ID        ((uint32_t (*)(void))(0x0800A468 | 1))
+#define SET_ERROR     ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))(0x0800AF18 | 1))
+#define ERROR_BUFFER  ((volatile uint32_t*)0x02022B00)
 #define FRAMES        (600u)
 
 typedef struct
@@ -146,6 +148,11 @@ int main(void)
 		DATA->step = 3;
 		for(uint32_t i = 0; i < 30; i++) waitFrame();
 		command(0x30, (const uint32_t[1]){1}, 1);
+		// An error. emulator_test.c checks if it hears about it.
+		*(volatile uint32_t*)0x03005008 = 0x00F0<<16;
+		*(volatile uint32_t*)0x03005010 = 0x0701<<16 | 0x0026;
+		SET_ERROR(0x00F02701, 1, 2, 1);
+		if(ERROR_BUFFER[0] != 0x00F02701 || (ERROR_BUFFER[1] & 0xFFFFFF) != 0x010102) DATA->errors |= 128;
 		DATA->step = 100;
 	}
 	else
@@ -171,6 +178,8 @@ __asm__(".section .slot1, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
         ".section .slot3, \"ax\"\n.thumb\npush {lr}\nldr r0, 2f\nldrb r0, [r0]\ncmp r0, #1\nbeq 1f\n"
         "ldr r0, 3f\nldr r0, [r0]\nlsl r0, r0, #26\nlsr r0, r0, #30\nb 4f\n"
         ".align 2\n2: .word 0x02000000 + 32\n3: .word 0x04000128\n1: mov r0, #7\n4: pop {r1}\nbx r1\n"
+        // SetLinkErrorBuffer().
+        ".section .slot7, \"ax\"\n.thumb\nb .\n.align 2\n.space 16\n.word 0x02022B00\n"
         ".section .slot4, \"ax\"\n.thumb\n.global timer\n.thumb_func\ntimer:\npush {lr}\nb .\n.space 32\n"
         ".section .slot5, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n"
         ".section .slot6, \"ax\"\n.thumb\npush {lr}\nb .\n.space 32\n");

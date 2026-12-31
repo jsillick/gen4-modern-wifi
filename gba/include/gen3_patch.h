@@ -20,6 +20,7 @@ typedef struct
 	uint32_t rfuStatus;      // struct STWIStatus *gSTWIStatus. For the Wireless Adapter, 0 without support.
 	uint32_t rfuNumber;      // A byte of gRfuSIO32Id, which nothing else uses after the changes.
 	uint32_t rfuGame;        // struct RfuManager gRfu.
+	uint32_t rfuError;       // struct LinkErrorBuffer sLinkErrorBuffer.
 } G3Vars;
 
 typedef struct
@@ -31,9 +32,10 @@ typedef struct
 	uint32_t rfuCheckId;
 	uint32_t rfuStartCommand;
 	uint32_t rfuTimer;
+	uint32_t rfuSetError;
 	G3Vars vars;             // Filled in by g3Patch().
 } G3ClientHeader;
-_Static_assert(sizeof(G3Vars) == 32 && sizeof(G3ClientHeader) == 60, "Change start.s, too.");
+_Static_assert(sizeof(G3Vars) == 36 && sizeof(G3ClientHeader) == 68, "Change start.s, too.");
 
 // Returns whether it was one of the known games. Room is how much can be written behind rom.
 bool g3Patch(uint8_t *rom, uint32_t room);

@@ -152,6 +152,8 @@ static struct
 #endif
 } g_net;
 
+#define PEER_BROADCAST (0x47334C47u)
+
 static u32 getBe16(const u8 *const data)
 {
 	return (u32)data[0]<<8 | data[1];
@@ -292,7 +294,8 @@ void netSendPeer(const void *const data, const u32 size)
 	putBe16(udp->size, udpSize);
 	putBe16(udp->checksum, 0); // Optional for IPv4. The data has to be protected by the caller or the network.
 	// The access point sends broadcasts late and only once.
-	if(g_net.consoleTimer != 0) sendIp(g_net.consoleMac, g_net.ip, g_net.consoleIp, IP_PROTO_UDP, packet, udpSize);
+	const bool broadcast = getBe32(data) == PEER_BROADCAST; // For all, see gba/include/gen3_proto.h
+	if(g_net.consoleTimer != 0 && !broadcast) sendIp(g_net.consoleMac, g_net.ip, g_net.consoleIp, IP_PROTO_UDP, packet, udpSize);
 	else                        sendIp(g_broadcastMac, g_net.ip, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
 }
 #endif

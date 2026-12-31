@@ -27,7 +27,7 @@
 #define SLICE_TICKS      (2 * TICKS_PER_MS)
 #define YIELD_NS         (200000ll)
 
-static_assert(sizeof(G3Packet) <= GBA_MAX_PEER_PACKET && sizeof(RfuPacket) <= GBA_MAX_PEER_PACKET, "Error: The packets are too big!");
+static_assert(sizeof(G3Packet) <= GBA_MAX_PEER_PACKET && sizeof(RfuPacket) <= GBA_MAX_PEER_PACKET && sizeof(RfuLogPacket) <= GBA_MAX_PEER_PACKET, "Error: The packets are too big!");
 
 // AgbBg only uses core 0, so we never have to sleep on core 1. The other one is only for the case that this fails.
 static alignas(8) u8 g_stack2[0x1000];
@@ -136,7 +136,9 @@ u32 linkSendPacket(void *packet)
     if(!g_patched) return 0;
 
     const u32 now = getMs(), size = g3Send(&g_tunnel, now, packet);
-    return (size != 0 ? size : rfuSend(&g_tunnel.rfu, now, packet));
+    if(size != 0) return size;
+    const u32 rfuSize = rfuSend(&g_tunnel.rfu, now, packet);
+    return (rfuSize != 0 ? rfuSize : rfuSendLog(&g_tunnel.rfu, now, packet));
 }
 
 void linkReceivePacket(const void *packet, u32 size)

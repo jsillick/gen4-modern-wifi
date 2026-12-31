@@ -33,6 +33,8 @@
 #define G3_EVENT_NONE  (0x25Au)
 #define G3_EVENT_READY (0x2DBu)
 
+#define PEER_LOG_MAGIC (0x474C3347u) // "G3LG". Packets for the network that start with it are broadcasts.
+
 #define G3_WORDS      (8u)
 #define G3_PLAYERS    (2u)
 #define G3_SUM_START  (0x5Au)
@@ -93,7 +95,7 @@ enum // Commands that the real one doesn't have.
 {
 	RFU_CMD_EVENT = 1, // Has something happened while the game waits? The result is the command of the adapter or 0.
 	RFU_CMD_HELLO = 2, // Resets it.
-	RFU_CMD_ERROR = 3  // The game shows a communication error. 2 words: its reason and state, 2 parameters.
+	RFU_CMD_ERROR = 3  // The game is about to show a communication error. 2 words: its reason and state, 2 parameters.
 };
 
 enum // Results of all others.

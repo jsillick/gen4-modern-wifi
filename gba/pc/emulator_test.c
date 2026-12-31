@@ -306,7 +306,8 @@ static int runFakeRfu(void)
 		runFrame(frame);
 		for(int i = 0; i < 2; i++) for(uint32_t j = 0; j < 8; j++) data[i][j] = read32(&g_con[i], 0x2000000 + j * 4);
 	}
-	bool good = true;
+	const G3Rfu *const parent = &g_con[0].tunnel.rfu;
+	bool good = parent->hasError && parent->error[0] == 0x00F0 && parent->error[1] == 0x07010026;
 	for(int i = 0; i < 2; i++)
 	{
 		printf("Console %d: step %u, sent %u, received %u, errors %X\n", i + 1, data[i][1], data[i][2], data[i][3], data[i][4]);

@@ -164,6 +164,7 @@ typedef struct
 
 	RfuLog log[RFU_LOG_SIZE];
 	uint32_t logCount;
+	uint32_t logSent, logTime;
 	uint32_t error[2];         // From the game, see RFU_CMD_ERROR.
 	uint32_t errorTime;
 	bool hasError;             // The log stops until this is reset.
@@ -183,4 +184,17 @@ uint32_t rfuByte(G3Rfu *r, uint32_t pos, uint32_t in);
 
 // For the network. The time is in ms. rfuSend() returns the size of the packet for the other consoles or 0.
 uint32_t rfuSend(G3Rfu *r, uint32_t now, RfuPacket *p);
+
+// The log for a computer in the same network (gba/pc/rfu_log.py), as a broadcast. Also returns the size or 0.
+typedef struct
+{
+	uint32_t magic;
+	uint32_t console, now;
+	uint8_t state, hasError;
+	uint16_t id;
+	uint32_t error[2];
+	uint32_t logCount;          // The last entry is number logCount - 1.
+	RfuLog log[RFU_LOG_SIZE];   // Entry number n is at n % RFU_LOG_SIZE.
+} RfuLogPacket;
+uint32_t rfuSendLog(G3Rfu *r, uint32_t now, RfuLogPacket *p);
 void rfuReceive(G3Rfu *r, uint32_t now, const RfuPacket *p, uint32_t size);
