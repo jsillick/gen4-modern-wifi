@@ -119,6 +119,15 @@ bool g3Patch(uint8_t *rom, uint32_t room)
         const uint16_t *code = at(rom, game->rfuSetError);
         if(code[10] == (game->vars.rfuError & 0xFFFF) && code[11] == game->vars.rfuError>>16) writeJump4(rom, game->rfuSetError, header->rfuSetError | 1);
     }
-    else writeJump(rom, game->getMultiplayerId, header->getMultiplayerId | 1);
+    else
+    {
+        header->vars.rfuStatus = 0;
+        writeJump(rom, game->getMultiplayerId, header->getMultiplayerId | 1);
+    }
     return true;
+}
+
+bool g3IsCableOnly(const uint8_t *rom)
+{
+    return ((const G3ClientHeader *)(rom + (G3_CLIENT_ADDR - 0x08000000)))->vars.rfuStatus == 0;
 }

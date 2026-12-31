@@ -33,6 +33,7 @@
 #define AFTER_MS      (1000u)  // How long the others still hear from it afterwards.
 #define FRESH_MS      (400u)   // How long another parent can be found after its last packet.
 #define LOST_MS       (3000u)
+#define CABLE_MS      (5000u)  // How long another console with a game for the cable stays visible.
 #define LEAVE_MS      (400u)   // How long to send missing data after leaving a connection.
 #define GONE_MS       (500u)   // Time for the game to read everything after the other side has left.
 #define DRAIN_MS      (60u)    // Its last data has arrived, now it has some time to leave on its own.
@@ -121,6 +122,23 @@ void rfuInit(G3Rfu *const r, const uint32_t console, const uint32_t random)
 	r->session = (uint16_t)random;
 	r->idleTime = 0u - AFTER_MS;
 	reset(r);
+}
+
+void rfuCableSeen(G3Rfu *const r, const uint32_t now)
+{
+	r->cableSeen = true;
+	r->cableTime = now;
+}
+
+static bool useCable(const G3Rfu *const r)
+{
+	if(!r->cableSeen || r->now - r->cableTime > CABLE_MS) return false;
+	for(uint32_t i = 0; i < RFU_PEERS; i++)
+	{
+		const RfuPeer *const p = &r->peers[i];
+		if(p->known && p->state != RFU_ST_IDLE && r->now - p->time < LOST_MS) return false;
+	}
+	return true;
 }
 
 static void removeChild(G3Rfu *const r, const uint32_t slot)
@@ -294,6 +312,8 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 	switch(command)
 	{
 		case RFU_CMD_HELLO:
+			reset(r);
+			return (useCable(r) ? refuse(words) : 0);
 		case CMD_RESET:
 		case CMD_STOP:
 			reset(r);

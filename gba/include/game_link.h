@@ -23,5 +23,5 @@ void linkReceivePacket(const void *packet, u32 size);
 void linkPatchGame(void);
 bool linkIsPatched(void);
 
-// If the game shows a communication error of the Wireless Adapter: Shows its reason and what happened before.
+// If the game shows a communication error of the Wireless Adapter: Shows its reason and what happened before. Only with WIRELESS_LOG.
 void linkShowError(void);

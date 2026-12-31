@@ -419,8 +419,30 @@ static void leaveTest(const bool parentLeaves, const bool resets, const uint32_t
 	CHECK(!"No end.");
 }
 
+// The adapter must be gone while there is a console with a game for the cable, but not if another one uses an adapter.
+static void cableTest(void)
+{
+	static G3Rfu a, b;
+	static RfuPacket p;
+	uint32_t w[RFU_MAX_WORDS];
+	rfuInit(&a, 1, 0x1111);
+	rfuInit(&b, 2, 0x2222);
+	rfuSend(&a, 1000, &p);
+	CHECK(rfuCommand(&a, RFU_CMD_HELLO, w, 0) == 0);
+	rfuCableSeen(&a, 1000);
+	rfuSend(&a, 3000, &p);
+	CHECK(rfuCommand(&a, RFU_CMD_HELLO, w, 0) == -1);
+	rfuCommand(&b, 0x19, w, 0);
+	const uint32_t size = rfuSend(&b, 3000, &p);
+	rfuReceive(&a, 3000, &p, size);
+	CHECK(size != 0 && rfuCommand(&a, RFU_CMD_HELLO, w, 0) == 0);
+	rfuSend(&a, 9000, &p);
+	CHECK(rfuCommand(&a, RFU_CMD_HELLO, w, 0) == 0);
+}
+
 int main(int argc, char **argv)
 {
+	cableTest();
 	for(uint32_t i = 0; i < 40; i++)
 	{
 		g_seed = g_random = i;

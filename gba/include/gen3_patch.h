@@ -40,3 +40,4 @@ _Static_assert(sizeof(G3Vars) == 40 && sizeof(G3ClientHeader) == 72, "Change sta
 
 // Returns whether it was one of the known games. Room is how much can be written behind rom.
 bool g3Patch(uint8_t *rom, uint32_t room);
+bool g3IsCableOnly(const uint8_t *rom); // Afterwards: Whether it doesn't use the Wireless Adapter.

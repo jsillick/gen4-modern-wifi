@@ -13,6 +13,10 @@ GBA mode (`../include/gba_wifi.h`). It has 3 parts:
 
 `include/gen3_proto.h` says how the game talks to the ARM11 and why it works this way.
 
+With `-DPOKEMON_WIFI_GBA_LOG=ON` for the top `CMakeLists.txt` it shows the reason of a communication error of the Wireless
+Adapter on the bottom screen, and broadcasts everything the game does with it to the local network. `pc/rfu_log.py` on a
+computer shows that. This is only for finding errors.
+
 ## Tests
 
 `../tests` runs most of it. `pc/emulator_test.c` needs a GBA emulator as well: It connects two games in mGBA with the link

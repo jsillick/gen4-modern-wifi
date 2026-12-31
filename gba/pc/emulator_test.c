@@ -354,6 +354,7 @@ int main(int argc, char **argv)
 		if(!load(&g_con[i], argv[1 + i], argc > 7 + i ? argv[7 + i] : NULL)) { printf("%s: Can't load it.\n", argv[1 + i]); return 2; }
 		g3Init(&g_con[i].tunnel, 1000 - i, 5 + i); // The second one is the master.
 		rfuInit(&g_con[i].tunnel.rfu, 1000 - i, 0x12340005u + i * 0x10001u);
+		g_con[i].tunnel.cableOnly = g3IsCableOnly(g_con[i].rom);
 	}
 	if(memcmp(g_con[0].title, "FAKE RFU", 8) == 0) return runFakeRfu();
 	if(argc > 6) return runScript(argv[6], shots);

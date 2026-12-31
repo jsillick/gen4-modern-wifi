@@ -10,6 +10,7 @@
 #define IDLE_MS       (100u)   // Otherwise, if the link is open or was open recently.
 #define SEEN_MS       (2000u)  // How long a waiting player stays visible.
 #define LOST_MS       (10000u)
+#define CABLE_MS      (1000u)  // Between two G3CablePackets.
 #define GONE_MS       (3000u)  // Time for the game to close the link after the other one did.
 #define FLUSH_MS      (2000u)  // Time to deliver the last commands before the link can be opened again.
 
@@ -242,6 +243,12 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
 uint32_t g3Send(G3Tunnel *t, uint32_t now, G3Packet *p)
 {
     t->now = now;
+    if(t->cableOnly && now - t->cableTime >= CABLE_MS)
+    {
+        t->cableTime = now;
+        *(G3CablePacket *)p = (G3CablePacket){G3_CABLE_MAGIC, t->console};
+        return sizeof(G3CablePacket);
+    }
     const bool active = t->state != G3_ST_CLOSED || now - t->closeTime < FLUSH_MS;
     if(!active && !t->send) return 0;
 
@@ -267,6 +274,7 @@ uint32_t g3Send(G3Tunnel *t, uint32_t now, G3Packet *p)
 void g3Receive(G3Tunnel *t, uint32_t now, const G3Packet *p, uint32_t size)
 {
     t->now = now;
+    if(size == sizeof(G3CablePacket) && p->magic == G3_CABLE_MAGIC && p->console != t->console) rfuCableSeen(&t->rfu, now);
     if(size < G3_PACKET_HEADER || p->magic != G3_PACKET_MAGIC || p->console == t->console ||
        p->count > G3_MAX_SEND || size != G3_PACKET_HEADER + p->count * sizeof(p->cmd[0])) return;
 

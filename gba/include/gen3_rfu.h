@@ -183,6 +183,10 @@ typedef struct
 	bool gone, goneComplete;
 	uint32_t goneTime;
 
+	// Another console has a game that only supports the cable.
+	bool cableSeen;
+	uint32_t cableTime;
+
 	// After leaving a connection, until the others have everything.
 	bool leaving;
 	uint32_t leaveTime, leaveSent;
@@ -193,6 +197,10 @@ typedef struct
 } G3Rfu;
 
 void rfuInit(G3Rfu *r, uint32_t console, uint32_t random);
+
+// Another console has a game that only supports the cable. For some seconds the game doesn't find the Wireless Adapter then,
+// so it uses the cable. Except if there is also one that uses the Wireless Adapter.
+void rfuCableSeen(G3Rfu *r, uint32_t now);
 
 // One command of the game with its parameters in words[]. Returns the number of words of the answer, or -1 if it's refused.
 // Then words[0] is the reason.

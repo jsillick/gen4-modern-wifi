@@ -38,7 +38,9 @@ static vu32 g_giveUp = 0;
 static bool g_core1;
 static bool g_patched = false;
 static G3Tunnel g_tunnel;
+#if WIRELESS_LOG
 static vu32 g_hookFrames = 0;
+#endif
 
 static u32 getMs(void)
 {
@@ -82,6 +84,7 @@ static bool step(void)
     return true;
 }
 
+#if WIRELESS_LOG
 // The game gets an error if we don't answer for too long, so the log shows when this happens.
 #define PAUSE_MS         (20u)
 #define LOOP_PAUSE_MS    (80u)
@@ -142,11 +145,14 @@ static void checkPause(void)
         noteState();
     }
 }
+#endif
 
 void linkPoll(void)
 {
     if(!g_patched) return;
+#if WIRELESS_LOG
     checkPause();
+#endif
     if(!step()) return;
 
     // Usually this is over after less than 1 ms.
@@ -177,7 +183,9 @@ void linkThreadStart(void *arg)
 
 void linkFrame(void (*thread)(void *), void *stackTop)
 {
+#if WIRELESS_LOG
     g_hookFrames++;
+#endif
     if(g_frame > WIFI_FRAME) return;
 
     u32 handle = 0;
@@ -201,15 +209,20 @@ u32 linkSendPacket(void *packet)
 {
     if(!g_patched) return 0;
 
-    static u32 last = 0;
     const u32 now = getMs();
+#if WIRELESS_LOG
+    static u32 last = 0;
     if(last != 0 && now - last > LOOP_PAUSE_MS) rfuNote(&g_tunnel.rfu, now, RFU_LOG_LOOP, inUnits(now - last));
     last = now;
     g_lastSend = (u32)svcGetSystemTick() | 1;
+#endif
     const u32 size = g3Send(&g_tunnel, now, packet);
     if(size != 0) return size;
     const u32 rfuSize = rfuSend(&g_tunnel.rfu, now, packet);
-    return (rfuSize != 0 ? rfuSize : rfuSendLog(&g_tunnel.rfu, now, packet));
+#if WIRELESS_LOG
+    if(rfuSize == 0) return rfuSendLog(&g_tunnel.rfu, now, packet);
+#endif
+    return rfuSize;
 }
 
 void linkReceivePacket(const void *packet, u32 size)
@@ -230,6 +243,7 @@ void linkPatchGame(void)
     rfuInit(&g_tunnel.rfu, hash[0], hash[1] * 0x85EBCA6Bu);
 
     g_patched = g3Patch(GBA_ROM, GBA_ROM_SIZE);
+    if(g_patched) g_tunnel.cableOnly = g3IsCableOnly(GBA_ROM);
 }
 
 bool linkIsPatched(void)
@@ -237,6 +251,7 @@ bool linkIsPatched(void)
     return g_patched;
 }
 
+#if WIRELESS_LOG
 static char *addHex(char *out, u32 val, u32 digits)
 {
     while(digits-- != 0) *out++ = "0123456789ABCDEF"[val>>(digits * 4) & 0xF];
@@ -272,3 +287,8 @@ void linkShowError(void)
     messageShowLines("Wireless error", lines[0], WIDTH, 1 + ROWS);
     r->hasError = false;
 }
+#else
+void linkShowError(void)
+{
+}
+#endif
