@@ -35,8 +35,8 @@
 #define RFU_CHILD_DATA    (16u)
 #define RFU_QUEUE         (8u)          // Received packets that the game hasn't read yet. Must be a power of 2.
 #define RFU_MAX_SEND      (8u)          // Packets of a child.
-#define RFU_MAX_OUT       (8u)          // Of a parent. Must be a power of 2.
-#define RFU_OUT_BYTES     (400u)        // How much of that goes in one packet for the network.
+#define RFU_MAX_OUT       (16u)         // Of a parent. Must be a power of 2.
+#define RFU_OUT_BYTES     (640u)        // How much of that goes in one packet for the network.
 #define RFU_LOG_SIZE      (64u)         // Must be a power of 2.
 
 enum { RFU_ST_IDLE = 0, RFU_ST_PARENT, RFU_ST_CONNECTING, RFU_ST_CHILD };

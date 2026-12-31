@@ -419,6 +419,66 @@ static void leaveTest(const bool parentLeaves, const bool resets, const uint32_t
 	CHECK(!"No end.");
 }
 
+// After a pause of the network, the child's commands must not stay late for the rest of the connection.
+static void delayTest(void)
+{
+	static G3Rfu r[2];
+	static struct { uint32_t time, size; RfuPacket p; } net[2][64];
+	uint32_t w[RFU_MAX_WORDS], num, in[2] = {0, 0}, frames = 0, command = 0;
+	memset(net, 0, sizeof(net));
+	rfuInit(&r[0], 1, 0x1111);
+	rfuInit(&r[1], 2, 0x2222);
+	const uint32_t config = 0x003C0420;
+	for(uint32_t i = 0; i < 2; i++) { w[0] = config; rfuCommand(&r[i], 0x17, w, 1); }
+	rfuCommand(&r[0], 0x19, w, 0);
+	bool connected = false;
+	for(g_now = 1000; g_now < 12000; g_now++)
+	{
+		for(uint32_t i = 0; i < 2; i++)
+		{
+			RfuPacket p;
+			const uint32_t size = rfuSend(&r[i], g_now, &p);
+			if(size != 0 && g_now % 2000 >= 150)
+			{
+				net[i][in[i]].time = g_now + 10;
+				net[i][in[i]].size = size;
+				net[i][in[i]++].p  = p;
+				in[i] %= 64;
+			}
+			for(uint32_t j = 0; j < 64; j++) if(net[i][j].time == g_now) rfuReceive(&r[1 - i], g_now, &net[i][j].p, net[i][j].size);
+		}
+		if(g_now == 1200) { w[0] = r[0].id; CHECK(rfuCommand(&r[1], 0x1F, w, 1) == 0); }
+		if(!connected)
+		{
+			connected = r[1].state == RFU_ST_CHILD && r[0].slots[0].id != 0;
+			if(connected) { w[0] = 0; rfuCommand(&r[1], 0x27, w, 0); }
+			continue;
+		}
+		if(rfuEvent(&r[1], w, &num) == 0x28)
+		{
+			// Frames of the library with 14 bytes. Most are empty.
+			rfuCommand(&r[1], 0x26, w, 0);
+			memset(w, 0, sizeof(w));
+			w[0] = 16u<<8;
+			w[1] = 4u<<10 | 14u;
+			if(g_now % 2000 > 1000 && g_now - command > 200) w[2] = command = g_now;
+			rfuCommand(&r[1], 0x24, w, 5);
+			rfuCommand(&r[1], 0x27, w, 0);
+		}
+		if(g_now % 17 == 0 && (frames == 0 || rfuHasEvent(&r[0])))
+		{
+			rfuEvent(&r[0], w, &num);
+			rfuCommand(&r[0], 0x26, w, 0);
+			if(w[0] != 0 && w[2] != 0) CHECK(g_now - w[2] < 70);
+			memset(w, 0, sizeof(w));
+			w[0] = 73;
+			rfuCommand(&r[0], 0x25, w, 20);
+			frames++;
+		}
+	}
+	CHECK(command != 0 && frames > 500);
+}
+
 // The adapter must be gone while there is a console with a game for the cable, but not if another one uses an adapter.
 static void cableTest(void)
 {
@@ -443,6 +503,7 @@ static void cableTest(void)
 int main(int argc, char **argv)
 {
 	cableTest();
+	delayTest();
 	for(uint32_t i = 0; i < 40; i++)
 	{
 		g_seed = g_random = i;

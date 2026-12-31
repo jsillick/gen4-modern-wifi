@@ -168,8 +168,9 @@ static uint32_t childMask(const G3Rfu *const r)
 }
 
 // The game stops until all children have its data and runs one frame each time. The real adapter needs less than a frame
-// for that, but here it takes several. So it can be this many ahead. The queues keep everything in order.
-#define AHEAD         (4u)
+// for that, but here it takes several, and sometimes much more. So it can be this many ahead. The queues keep everything
+// in order.
+#define AHEAD         (7u)
 
 static uint32_t readyMask(const G3Rfu *const r)
 {
@@ -266,6 +267,14 @@ static void sendData(G3Rfu *const r, const uint32_t *const words, const uint32_t
 	r->send = true;
 }
 
+// The game sends this when it has nothing to say: 14 zeros in the frame of the library. NI frames look different.
+static bool isEmpty(const RfuChildData *const d)
+{
+	if(d->size != RFU_CHILD_DATA || d->data[0] != 14 || d->data[1] != 4u<<2) return false;
+	for(uint32_t i = 2; i < RFU_CHILD_DATA; i++) if(d->data[i] != 0) return false;
+	return true;
+}
+
 static uint32_t receiveData(G3Rfu *const r, uint32_t *const words)
 {
 	uint8_t *out = (uint8_t *)&words[1];
@@ -281,6 +290,9 @@ static uint32_t receiveData(G3Rfu *const r, uint32_t *const words)
 		{
 			RfuSlot *const s = &r->slots[i];
 			if(s->id == 0 || s->read == s->received) continue;
+			// The game reads one per frame and gets one per frame. So after a pause of the Wi-Fi connection everything would
+			// stay late forever, and the players notice that. Without the empty ones it catches up.
+			while(s->received - s->read > 1 && isEmpty(&s->queue[s->read % RFU_QUEUE])) s->read++;
 			const RfuChildData *const d = &s->queue[s->read++ % RFU_QUEUE];
 			copy(&out[total], d->data, d->size);
 			total += d->size;

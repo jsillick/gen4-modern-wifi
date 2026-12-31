@@ -40,7 +40,7 @@ const u8* netGetIp(void);
 // For talking to the same program on another console. netUdp also gets broadcasts for this port. netSendPeer() sends a
 // broadcast until the first packet has arrived there, and only to the console that has sent it after that.
 #define NET_PEER_PORT      (4952u)
-#define NET_MAX_PEER_DATA  (512u)
+#define NET_MAX_PEER_DATA  (768u)
 void netSendPeer(const void *const data, const u32 size);
 #endif
 

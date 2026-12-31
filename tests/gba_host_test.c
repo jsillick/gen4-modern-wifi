@@ -93,10 +93,10 @@ int main(int argc, char **argv)
 	CHECK(g_sent == 1 && memcmp(g_sentData, "hello", 5) == 0);
 
 	// The other console.
-	static char data[600] __attribute__((aligned(4))) = "xabcdef";
+	static char data[GBA_MAX_PEER_PACKET + 8] __attribute__((aligned(4))) = "xabcdef";
 	udpReceived(4952, (u8*)data + 1, 6); CHECK(g_peerGot == 1 && g_peerSize == 6 && memcmp(g_peerData, "abcdef", 6) == 0);
-	udpReceived(4952, (u8*)data, 512); CHECK(g_peerGot == 2);
-	udpReceived(4952, (u8*)data, 513); udpReceived(4953, (u8*)data, 6); CHECK(g_peerGot == 2);
+	udpReceived(4952, (u8*)data, GBA_MAX_PEER_PACKET); CHECK(g_peerGot == 2);
+	udpReceived(4952, (u8*)data, GBA_MAX_PEER_PACKET + 1); udpReceived(4953, (u8*)data, 6); CHECK(g_peerGot == 2);
 
 	// Buttons.
 	CHECK(st->pressed == 0);
