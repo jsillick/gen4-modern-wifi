@@ -448,6 +448,11 @@ static void handleRequest(G3Rfu *const r, const uint32_t size)
 	copy(words, &r->request[3], num * 4);
 	uint32_t result, replyNum = 0;
 	if(r->request[0] == RFU_CMD_EVENT) result = rfuEvent(r, words, &replyNum);
+	else if(r->request[0] == RFU_CMD_DEBUG)
+	{
+		for(uint32_t i = 0; i < 8 && num == 2; i++) addLog(r, RFU_LOG_DEBUG + i, words[i / 4]>>(i % 4 * 8));
+		result = RFU_OK;
+	}
 	else if(r->request[0] == RFU_CMD_ERROR)
 	{
 		if(num == 2 && !r->hasError)

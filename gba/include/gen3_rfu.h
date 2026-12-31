@@ -124,6 +124,8 @@ enum
 	RFU_LOG_POLL    = 0xA0, // We didn't look at the game. Info: length in units of 4 ms.
 	RFU_LOG_LOOP    = 0xA1, // The Wi-Fi code didn't ask for packets. Same.
 	RFU_LOG_FRAMES  = 0xA2, // Frames of AgbBg during the first one.
+	RFU_LOG_DEBUG   = 0xA8, // 0xA8-0xAF: The bytes of RFU_CMD_DEBUG.
+	RFU_LOG_STATE   = 0x90, // 0x90-0x99: Our side after 60 ms without the Wi-Fi code, see noteState().
 	RFU_LOG_CALLERS = 0xC0  // 0xC0-0xC5: The last functions of the Wi-Fi code that were active in the first one, 2 for each address.
 };
 

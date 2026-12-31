@@ -95,7 +95,8 @@ enum // Commands that the real one doesn't have.
 {
 	RFU_CMD_EVENT = 1, // Has something happened while the game waits? The result is the command of the adapter or 0.
 	RFU_CMD_HELLO = 2, // Resets it.
-	RFU_CMD_ERROR = 3  // The game is about to show a communication error. 2 words: its reason and state, 2 parameters.
+	RFU_CMD_ERROR = 3, // The game is about to show a communication error. 2 words: its reason and state, 2 parameters.
+	RFU_CMD_DEBUG = 4  // The last one failed at first. 2 words, see RfuDebug in client.c.
 };
 
 enum // Results of all others.

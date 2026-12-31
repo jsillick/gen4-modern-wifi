@@ -45,35 +45,36 @@ static u32 getMs(void)
     return (u32)(svcGetSystemTick() / TICKS_PER_MS);
 }
 
+static bool g_active = false;
+
 // One look at the registers. Returns whether the game is exchanging something.
 static bool step(void)
 {
-    static bool active = false;
     static u16 sel, val, ourVal; // The first 2 are the values of AgbBg.
 
     // The other side can write while we read. Only use values that are stable.
     const u32 keycnt = REG_LGY_PADCNT;
-    if(REG_LGY_PADCNT != keycnt) return active;
+    if(REG_LGY_PADCNT != keycnt) return g_active;
 
     u32 pressed;
     if(!g3Step(&g_tunnel, keycnt, &pressed))
     {
-        if(active)
+        if(g_active)
         {
             REG_LGY_PAD_VAL = val;
             REG_LGY_PAD_SEL = sel;
-            active = false;
+            g_active = false;
         }
         return false;
     }
 
     // AgbBg writes both registers once per frame. Remember the new values for later.
     const u16 curSel = REG_LGY_PAD_SEL, curVal = REG_LGY_PAD_VAL;
-    if(!active || (curSel & G3_MASK) != G3_MASK || (curVal & G3_MASK) != ourVal)
+    if(!g_active || (curSel & G3_MASK) != G3_MASK || (curVal & G3_MASK) != ourVal)
     {
         sel = curSel;
         val = curVal;
-        active = true;
+        g_active = true;
     }
     ourVal = ~pressed & G3_MASK;
     if((curVal & G3_MASK) != ourVal) REG_LGY_PAD_VAL = ourVal;
@@ -84,6 +85,8 @@ static bool step(void)
 // The game gets an error if we don't answer for too long, so the log shows when this happens.
 #define PAUSE_MS         (20u)
 #define LOOP_PAUSE_MS    (80u)
+#define STATE_MS         (60u)
+static u32 g_lastSend = 0; // Ticks of the last linkSendPacket().
 extern u8 g_wifiCode[];
 extern u8 g_wifiCodeEnd[];
 
@@ -93,23 +96,36 @@ static u32 inUnits(u32 ms)
     return (ms > 0xFF ? 0xFF : ms);
 }
 
+static void noteCallers(u32 now, const vu32 *sp)
+{
+    // Return addresses on the stack.
+    u32 found = 0;
+    for(u32 i = 0; i < 40 && found < 6; i++)
+    {
+        const u32 offset = sp[i] - (u32)g_wifiCode;
+        if(offset >= (u32)(g_wifiCodeEnd - g_wifiCode)) continue;
+        rfuNote(&g_tunnel.rfu, now, RFU_LOG_CALLERS + found++, offset>>8);
+        rfuNote(&g_tunnel.rfu, now, RFU_LOG_CALLERS + found++, offset);
+    }
+}
+
+// Everything about the connection to the game.
+static __attribute__((noinline)) void noteState(void)
+{
+    const u32 now = getMs();
+    const u16 vals[5] = {REG_LGY_PADCNT, REG_LGY_PAD_VAL, REG_LGY_PAD_SEL, g_tunnel.out,
+                         (g_active ? 0x8000 : 0) | (g_tunnel.linked ? 0x4000 : 0) | (g_tunnel.isRfu ? 0x2000 : 0) | (g_tunnel.pos & 0xFFF)};
+    for(u32 i = 0; i < 10; i++) rfuNote(&g_tunnel.rfu, now, RFU_LOG_STATE + i, vals[i / 2]>>(i % 2 != 0 ? 0 : 8));
+    noteCallers(now, __builtin_frame_address(0));
+}
+
 static __attribute__((noinline)) void notePause(u32 ticks, u32 frames)
 {
     G3Rfu *r = &g_tunnel.rfu;
     const u32 now = getMs();
     rfuNote(r, now, RFU_LOG_POLL, inUnits(ticks / TICKS_PER_MS));
     rfuNote(r, now, RFU_LOG_FRAMES, frames);
-
-    // Return addresses on the stack.
-    u32 found = 0;
-    const vu32 *sp = __builtin_frame_address(0);
-    for(u32 i = 0; i < 40 && found < 6; i++)
-    {
-        const u32 offset = sp[i] - (u32)g_wifiCode;
-        if(offset >= (u32)(g_wifiCodeEnd - g_wifiCode)) continue;
-        rfuNote(r, now, RFU_LOG_CALLERS + found++, offset>>8);
-        rfuNote(r, now, RFU_LOG_CALLERS + found++, offset);
-    }
+    noteCallers(now, __builtin_frame_address(0));
 }
 
 static void checkPause(void)
@@ -119,6 +135,12 @@ static void checkPause(void)
     if(last != 0 && now - last > PAUSE_MS * TICKS_PER_MS) notePause(now - last, frames - lastFrames);
     last = now;
     lastFrames = frames;
+
+    if(g_lastSend != 0 && now - g_lastSend > STATE_MS * TICKS_PER_MS)
+    {
+        g_lastSend = 0; // Only once.
+        noteState();
+    }
 }
 
 void linkPoll(void)
@@ -183,6 +205,7 @@ u32 linkSendPacket(void *packet)
     const u32 now = getMs();
     if(last != 0 && now - last > LOOP_PAUSE_MS) rfuNote(&g_tunnel.rfu, now, RFU_LOG_LOOP, inUnits(now - last));
     last = now;
+    g_lastSend = (u32)svcGetSystemTick() | 1;
     const u32 size = g3Send(&g_tunnel, now, packet);
     if(size != 0) return size;
     const u32 rfuSize = rfuSend(&g_tunnel.rfu, now, packet);

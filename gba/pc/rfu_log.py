@@ -12,6 +12,9 @@ NAMES = {0x10: 'reset', 0x11: 'link status', 0x13: 'system status', 0x14: 'slot 
          0x37: 'wait again', 0x3D: 'stop', 2: 'hello', 0xD0: '  data arrived', 0xF0: 'REFUSED', 0xE7: 'event timeout', 0xE8: 'event data',
          0xE9: 'event disconnected',
          0xB0: 'EXCHANGE BROKEN', 0xB1: 'EXCHANGE DAMAGED', 0xA0: 'PAUSE (x4 ms)', 0xA1: 'WI-FI PAUSE (x4 ms)', 0xA2: '  frames'}
+NAMES.update({0xA8 + i: '  game: ' + t for i, t in enumerate(['FAILED TRIES', 'bytes in the first one', 'KEYINPUT low', 'high', 'KEYCNT low', 'high', 'VCOUNT', 'command'])})
+NAMES.update({0x90 + i: '  our side: ' + t for i, t in enumerate(['PADCNT high', 'low', 'PAD_VAL high', 'low', 'PAD_SEL high', 'low', 'out high', 'low', 'active, linked, isRfu, pos high', 'low'])})
+NAMES.update({0xC0 + i: '  caller' for i in range(6)})
 
 out = open(sys.argv[1], 'a', buffering=1) if len(sys.argv) > 1 else None
 def show(text):

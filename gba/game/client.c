@@ -26,7 +26,9 @@
 #define TRIES         (4u)
 #define RELEASE_LINES (120u)       // About 7.6 ms. The ARM11 can pause for 5 ms.
 
-#define RFU_TRIES     (12u)        // More than a second. The ARM11 sometimes pauses for 0.3 seconds, and one failed command is an error.
+#define RFU_TRIES     (20u)        // About a second. One failed command is a communication error.
+#define RFU_TIMEOUT   (228u * 2)   // Like TIMEOUT_LINES.
+#define RFU_PAUSE     (250u)       // Lines between tries, except for the first.
 #define EVENT_TICKS   (16u)        // Of 61 us. Pause before the game asks for an event (again).
 #define EVENT_LINES   (4u)         // How long to wait for the answer, about 250 us.
 #define IRQ_VCOUNT    (4u)
@@ -74,7 +76,7 @@ static uint32_t readInput(void)
 }
 
 // Returns the value or -1.
-static int32_t waitFor(const uint32_t mask, const uint32_t wanted)
+static int32_t waitFor(const uint32_t mask, const uint32_t wanted, const uint32_t timeout)
 {
 	uint32_t line = REG_VCOUNT, lines = 0;
 	while(1)
@@ -83,7 +85,7 @@ static int32_t waitFor(const uint32_t mask, const uint32_t wanted)
 		if((in & mask) == wanted) return in;
 
 		const uint32_t now = REG_VCOUNT;
-		if(now != line && ++lines >= TIMEOUT_LINES) return -1;
+		if(now != line && ++lines >= timeout) return -1;
 		line = now;
 	}
 }
@@ -102,28 +104,28 @@ static void release(const uint32_t last)
 	}
 }
 
-static bool startExchange(const uint32_t enter)
+static bool startExchange(const uint32_t enter, const uint32_t timeout)
 {
 	REG_KEYCNT = enter;
-	return waitFor(G3_MASK, G3_ENTERED) >= 0;
+	return waitFor(G3_MASK, G3_ENTERED, timeout) >= 0;
 }
 
 // The first one flips the strobe to 1, G3_ENTERED doesn't have it. Returns the byte of the ARM11 or -1.
-static int32_t swapByte(uint32_t *const strobe, const uint32_t out)
+static int32_t swapByte(uint32_t *const strobe, const uint32_t out, const uint32_t timeout)
 {
 	*strobe ^= G3_STROBE;
 	REG_KEYCNT = G3_LINK | *strobe | out;
-	const int32_t in = waitFor(G3_LINK | G3_STROBE, G3_LINK | *strobe);
+	const int32_t in = waitFor(G3_LINK | G3_STROBE, G3_LINK | *strobe, timeout);
 	return (in < 0 ? in : (in & 0xFF));
 }
 
 static bool tryExchange(const G3Request *const request, G3Reply *const reply)
 {
 	uint32_t strobe = 0;
-	bool ok = startExchange(G3_ENTER);
+	bool ok = startExchange(G3_ENTER, TIMEOUT_LINES);
 	for(uint32_t i = 0; i < sizeof(*request) + sizeof(*reply) && ok; i++)
 	{
-		const int32_t in = swapByte(&strobe, (i < sizeof(*request) ? ((const uint8_t*)request)[i] : 0));
+		const int32_t in = swapByte(&strobe, (i < sizeof(*request) ? ((const uint8_t*)request)[i] : 0), TIMEOUT_LINES);
 		if(in < 0) ok = false;
 		else if(i >= sizeof(*request)) ((uint8_t*)reply)[i - sizeof(*request)] = (uint8_t)in;
 	}
@@ -269,13 +271,19 @@ static RfuStatus* rfuStatus(void)
 	return *(RfuStatus**)g_header.vars.rfuStatus;
 }
 
+// About failed tries, the words of RFU_CMD_DEBUG:
+//   0: number of failed ones, number of bytes in the first one, KEYINPUT (inverted) at its end (16 bits)
+//   1: KEYCNT read back (16 bits), VCOUNT, command
+typedef struct { uint32_t words[2]; } RfuDebug;
+
 // Returns the result or -1. The number of words goes to *replyNum.
 static int32_t rfuTry(const uint32_t command, const uint32_t number, const uint32_t *const words, const uint32_t num,
-                      uint32_t *const reply, uint32_t *const replyNum)
+                      uint32_t *const reply, uint32_t *const replyNum, RfuDebug *const debug)
 {
 	uint32_t strobe = 0, sum = G3_SUM_START, replySum = G3_SUM_START, left = 2;
 	int32_t result = -1, in = 0;
-	bool ok = startExchange(G3_ENTER_RFU);
+	bool ok = startExchange(G3_ENTER_RFU, RFU_TIMEOUT);
+	uint32_t pos = 0;
 	for(uint32_t i = 0; i < RFU_REQUEST_SIZE(num) && ok; i++)
 	{
 		uint32_t out;
@@ -285,11 +293,13 @@ static int32_t rfuTry(const uint32_t command, const uint32_t number, const uint3
 		else if(i < 3 + num * 4)  out = ((const uint8_t*)words)[i - 3];
 		else                      out = sum & 0xFF;
 		sum += out;
-		ok = swapByte(&strobe, out) >= 0;
+		ok = swapByte(&strobe, out, RFU_TIMEOUT) >= 0;
+		pos++;
 	}
 	for(uint32_t i = 0; i < left && ok; i++)
 	{
-		in = swapByte(&strobe, 0);
+		in = swapByte(&strobe, 0, RFU_TIMEOUT);
+		pos++;
 		if(in < 0) ok = false;
 		else if(i == 0) result = in;
 		else if(i == 1)
@@ -301,8 +311,18 @@ static int32_t rfuTry(const uint32_t command, const uint32_t number, const uint3
 		else ((uint8_t*)reply)[i - 2] = (uint8_t)in;
 		replySum += in;
 	}
-	if(ok) ok = swapByte(&strobe, 0) == (int32_t)(replySum & 0xFF);
-	release(readInput());
+	if(ok) ok = swapByte(&strobe, 0, RFU_TIMEOUT) == (int32_t)(replySum & 0xFF);
+	const uint32_t last = readInput();
+	if(!ok)
+	{
+		if((debug->words[0] & 0xFF) == 0)
+		{
+			debug->words[0] = pos<<8 | last<<16;
+			debug->words[1] = REG_KEYCNT | (REG_VCOUNT & 0xFFu)<<16 | command<<24;
+		}
+		debug->words[0]++;
+	}
+	release(last);
 	return (ok ? result : -1);
 }
 
@@ -353,22 +373,53 @@ static bool rfuHasEvent(void)
 	return in == G3_EVENT_READY;
 }
 
+static void waitLines(const uint32_t num)
+{
+	uint32_t line = REG_VCOUNT;
+	for(uint32_t lines = 0; lines < num;)
+	{
+		const uint32_t now = REG_VCOUNT;
+		if(now != line) lines++;
+		line = now;
+	}
+}
+
 static int32_t rfuExchange(const uint32_t command, const uint32_t *const words, const uint32_t num,
                            uint32_t *const reply, uint32_t *const replyNum)
 {
-	const uint32_t ie = blockInterrupts();
+	uint32_t ie = blockInterrupts();
 	volatile uint8_t *const number = (volatile uint8_t*)g_header.vars.rfuNumber;
 	const uint32_t cur = (*number + 1) & 0xFF;
 	*number = (uint8_t)cur;
 	int32_t result = -1;
+	RfuDebug debug;
+	debug.words[0] = 0;
 	for(uint32_t i = 0; i < RFU_TRIES && result < 0; i++)
 	{
 		if(i != 0)
 		{
-			const uint32_t line = REG_VCOUNT;
-			while(((REG_VCOUNT + 228 - line) % 228) < 4);
+			// On the consoles all tries fail sometimes, while the next command works. So give everything a chance to
+			// continue. The library ignores its timer while it's sending.
+			if(i > 1) allowInterrupts(ie);
+			waitLines(i > 1 ? RFU_PAUSE : 4);
+			if(i > 1) ie = blockInterrupts();
 		}
-		result = rfuTry(command, cur, words, num, reply, replyNum);
+		result = rfuTry(command, cur, words, num, reply, replyNum, &debug);
+	}
+	if(debug.words[0] != 0)
+	{
+		if(result < 0)
+		{
+			allowInterrupts(ie);
+			waitLines(RFU_PAUSE);
+			ie = blockInterrupts();
+		}
+		const uint32_t next = (cur + 1) & 0xFF;
+		*number = (uint8_t)next;
+		uint32_t unused[RFU_MAX_WORDS], unusedNum;
+		RfuDebug other;
+		other.words[0] = 0;
+		rfuTry(RFU_CMD_DEBUG, next, debug.words, 2, unused, &unusedNum, &other);
 	}
 	allowInterrupts(ie);
 	return result;
