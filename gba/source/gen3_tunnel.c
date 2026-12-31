@@ -160,6 +160,22 @@ void g3Game(G3Tunnel *t, const G3Request *request, G3Reply *reply)
     }
 }
 
+#define STUCK_POLLS (500u)
+
+// Between two exchanges KEYCNT is 0, but we can miss that: AgbBg writes the button registers once per frame, and then
+// the game thinks that we have seen it. So this finds a new exchange without it.
+static bool isNewStart(G3Tunnel *t, uint32_t in)
+{
+    t->same = (in == t->last ? t->same + 1 : 0);
+    t->last = in;
+    if(in != G3_ENTER && in != G3_ENTER_RFU && in != G3_ENTER_EVENT) return false;
+    if(t->isEvent) return in != G3_ENTER_EVENT;
+    if(t->isRfu ? rfuIsDone(&t->rfu, t->pos) : t->pos >= sizeof(G3Request) + sizeof(G3Reply)) return true;
+
+    // These are also valid bytes. But a byte always flips the strobe, so it can't look like this for long.
+    return t->pos != 0 && ((in ^ t->out) & G3_STROBE) == 0 && in != t->lastByte && t->same == STUCK_POLLS;
+}
+
 bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
 {
     const uint32_t in = keycnt & G3_MASK;
@@ -170,19 +186,28 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
         return false;
     }
 
+    if(t->linked && isNewStart(t, in))
+    {
+        rfuNote(&t->rfu, t->rfu.now, RFU_LOG_MISSED, t->pos);
+        t->linked = false;
+    }
+
     if(!t->linked)
     {
         if(in != G3_ENTER && in != G3_ENTER_RFU && in != G3_ENTER_EVENT) return false;
         t->linked = true;
-        t->isRfu = (in == G3_ENTER_RFU);
+        t->isRfu   = (in == G3_ENTER_RFU);
+        t->isEvent = (in == G3_ENTER_EVENT);
+        t->last = in;
+        t->same = 0;
         t->pos = 0;
         t->out = G3_ENTERED;
-        if(in == G3_ENTER_EVENT) t->out = (rfuHasEvent(&t->rfu) ? G3_EVENT_READY : G3_EVENT_NONE);
     }
     else if(((in ^ t->out) & G3_STROBE) != 0)
     {
         uint32_t data = 0;
         const uint32_t pos = t->pos++;
+        t->lastByte = in;
         if(t->isRfu) data = rfuByte(&t->rfu, pos, in & 0xFF);
         else if(pos < sizeof(G3Request))
         {
@@ -206,6 +231,9 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
         else if(pos < sizeof(G3Request) + sizeof(G3Reply)) data = ((uint8_t *)&t->reply)[pos - sizeof(G3Request)];
         t->out = G3_LINK | (in & G3_STROBE) | data;
     }
+
+    // Always the current answer, because we can miss that it's a new question.
+    if(t->isEvent) t->out = (rfuHasEvent(&t->rfu) ? G3_EVENT_READY : G3_EVENT_NONE);
 
     *pressed = t->out;
     return true;

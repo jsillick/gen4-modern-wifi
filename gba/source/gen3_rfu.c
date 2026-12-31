@@ -128,6 +128,17 @@ static uint32_t childMask(const G3Rfu *const r)
 	return mask;
 }
 
+// The game stops until all children have its data and runs one frame each time. The real adapter needs less than a frame
+// for that, but here it takes several. So it can be this many ahead. The queues keep everything in order.
+#define AHEAD         (3u)
+
+static uint32_t readyMask(const G3Rfu *const r)
+{
+	uint32_t mask = 0;
+	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && r->seq - r->slots[i].acked <= AHEAD) mask |= 1u<<i;
+	return mask;
+}
+
 // Of the last data.
 static uint32_t ackMask(const G3Rfu *const r)
 {
@@ -392,7 +403,7 @@ static uint32_t findEvent(const G3Rfu *const r, uint32_t *const word, uint32_t *
 	const uint32_t waited = r->now - r->waitTime;
 	if(r->state == RFU_ST_PARENT)
 	{
-		const uint32_t mask = childMask(r), acked = ackMask(r);
+		const uint32_t mask = childMask(r), acked = readyMask(r);
 		if(acked == mask) return EV_DATA;
 		if(waited < RETRY_MS) return 0;
 		*word = acked;
@@ -501,6 +512,12 @@ void rfuEnd(G3Rfu *const r, const uint32_t pos)
 	if(pos < size) addLog(r, RFU_LOG_BROKEN, pos);
 	else if(r->damaged) addLog(r, RFU_LOG_DAMAGED, r->request[0]);
 	else if(pos < size + RFU_REPLY_SIZE(r->reply[1])) addLog(r, RFU_LOG_BROKEN, 0x80 | (pos - size));
+}
+
+bool rfuIsDone(const G3Rfu *const r, const uint32_t pos)
+{
+	const uint32_t size = RFU_REQUEST_SIZE(r->request[2]);
+	return pos >= size + (r->damaged ? 3 : RFU_REPLY_SIZE(r->reply[1]));
 }
 
 void rfuNote(G3Rfu *const r, const uint32_t now, const uint32_t type, const uint32_t info)

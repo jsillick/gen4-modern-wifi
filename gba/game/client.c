@@ -24,6 +24,7 @@
 
 #define TIMEOUT_LINES (228u * 6) // For one byte, in lines of the display. About 100 ms.
 #define TRIES         (4u)
+#define RELEASE_READS (12u)
 #define RELEASE_LINES (120u)       // About 7.6 ms. The ARM11 can pause for 5 ms.
 
 #define RFU_TRIES     (20u)        // About a second. One failed command is a communication error.
@@ -96,8 +97,11 @@ static void release(const uint32_t last)
 {
 	REG_KEYCNT = 0;
 	uint32_t line = REG_VCOUNT, lines = 0;
-	while((last & G3_LINK) && readInput() == last && lines < RELEASE_LINES)
+	// It has to be different several times: AgbBg writes these registers once per frame, and then our data is gone until
+	// the ARM11 looks again.
+	for(uint32_t changed = 0; (last & G3_LINK) && changed < RELEASE_READS && lines < RELEASE_LINES;)
 	{
+		changed = (readInput() != last ? changed + 1 : 0);
 		const uint32_t now = REG_VCOUNT;
 		if(now != line) lines++;
 		line = now;

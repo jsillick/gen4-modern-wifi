@@ -54,6 +54,9 @@ typedef struct
 	uint32_t pos, out;
 	bool linked;
 	bool isRfu;            // This exchange is for the Wireless Adapter.
+	bool isEvent;          // Only the question for an event.
+	uint32_t lastByte;     // KEYCNT of the last byte.
+	uint32_t last, same;   // KEYCNT and how often it was the same.
 	uint8_t incoming[sizeof(G3Request)];
 	G3Request request;
 	G3Reply reply;

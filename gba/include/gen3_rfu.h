@@ -34,7 +34,7 @@
 #define RFU_PARENT_DATA   (88u)         // Per packet, in bytes.
 #define RFU_CHILD_DATA    (16u)
 #define RFU_QUEUE         (8u)          // Received packets that the game hasn't read yet. Must be a power of 2.
-#define RFU_MAX_SEND      (4u)          // Packets of a child.
+#define RFU_MAX_SEND      (8u)          // Packets of a child.
 #define RFU_MAX_OUT       (8u)          // Of a parent. Must be a power of 2.
 #define RFU_OUT_BYTES     (4 * (1 + RFU_PARENT_DATA)) // How much of that goes in one packet for the network.
 #define RFU_LOG_SIZE      (64u)         // Must be a power of 2.
@@ -119,6 +119,7 @@ enum
 	RFU_LOG_DATA    = 0xD0, // Data from the parent has arrived. Info: number.
 	RFU_LOG_REFUSED = 0xF0, // Info: command.
 	RFU_LOG_BROKEN  = 0xB0, // The game gave up during an exchange. Info: number of bytes, plus 0x80 in our answer.
+	RFU_LOG_MISSED  = 0xB2, // We haven't seen the end of an exchange before the next one started. Info: bytes.
 	RFU_LOG_DAMAGED = 0xB1, // The sum of the game was wrong. Info: command.
 	// Pauses of our code (game_link.c), written afterwards.
 	RFU_LOG_POLL    = 0xA0, // We didn't look at the game. Info: length in units of 4 ms.
@@ -191,6 +192,8 @@ bool rfuHasEvent(const G3Rfu *r); // Whether rfuEvent() would return one.
 // Byte number pos of an exchange. Returns our byte.
 uint32_t rfuByte(G3Rfu *r, uint32_t pos, uint32_t in);
 void rfuEnd(G3Rfu *r, uint32_t pos); // The game has ended it after so many bytes.
+
+bool rfuIsDone(const G3Rfu *r, uint32_t pos); // Whether nothing can follow after so many bytes.
 
 // Adds something to the log.
 void rfuNote(G3Rfu *r, uint32_t now, uint32_t type, uint32_t info);
