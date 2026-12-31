@@ -1,0 +1,11 @@
+# From the save at the counter into the Union Room.
+on all
+mash START 40 3000 pic IPG-menu 6
+run 20
+tap A
+run 320
+tap LEFT LEFT
+run 20
+tap UP
+run 20
+mash A 60 3000 beaconsent >= 1
