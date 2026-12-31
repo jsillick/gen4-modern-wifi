@@ -62,6 +62,9 @@ versions mean no modern Wi-Fi, not a crash.
 Some optional tests need files that are not part of this repository (game code or the 3DS's DS launcher), see
 `tests/CMakeLists.txt`. Never commit those.
 
+`tests/emulator/check.py` runs the core in a DS emulator, also with your own games. It's separate from the tests above, see
+[its README](tests/emulator/README.md).
+
 ## License
 
 GPL-3.0-or-later, with parts of some files under MIT, Apache-2.0 or zlib as their SPDX headers say. See `LICENSE` and `LICENSES/`.
