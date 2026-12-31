@@ -30,6 +30,7 @@
 #define RFU_TRIES     (20u)        // About a second. One failed command is a communication error.
 #define RFU_TIMEOUT   (228u * 2)   // Like TIMEOUT_LINES.
 #define RFU_PAUSE     (250u)       // Lines between tries, except for the first.
+#define MAX_QUEUED    (8u)         // Of 20 (FireRed and LeafGreen) or 32 packets from the parent.
 #define EVENT_TICKS   (16u)        // Of 61 us. Pause before the game asks for an event (again).
 #define EVENT_LINES   (4u)         // How long to wait for the answer, about 250 us.
 #define IRQ_VCOUNT    (4u)
@@ -497,8 +498,11 @@ void rfuTimer(void)
 	rfuStopTimer(s);
 	if(s->isMaster || s->state != ST_WAIT || s->sending) return;
 
+	// The game reads one per frame from its queue, but the interrupt also fills it while the game is busy. It gets a
+	// communication error when it's full.
+	const bool full = *(const volatile uint8_t*)g_header.vars.rfuQueue >= MAX_QUEUED;
 	uint32_t reply[RFU_MAX_WORDS], num = 0;
-	const int32_t event = (rfuHasEvent() ? rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num) : 0);
+	const int32_t event = (!full && rfuHasEvent() ? rfuExchange(RFU_CMD_EVENT, 0, 0, reply, &num) : 0);
 	if(event <= 0)
 	{
 		rfuStartTimer(s); // Asks again later. Starting from now, so the game always gets some time.

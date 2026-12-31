@@ -280,6 +280,8 @@ static uint32_t run(const uint32_t seed, const uint32_t consoles, const uint32_t
 		for(uint32_t i = 1; i < consoles; i++)
 		{
 			g_cur = i;
+			const uint32_t size = rfuSend(&g_con[i].rfu, g_now, &p);
+			if(size != 0 && (uint32_t)(next() % 100) >= loss) rfuReceive(&g_con[0].rfu, g_now, &p, size);
 			if(g_con[i].rfu.state != RFU_ST_IDLE) { gone = false; continue; }
 			if(!g_con[i].slave) continue;
 			uint32_t ev;
@@ -326,8 +328,104 @@ static void lostTest(const bool parent)
 	CHECK(parent ? event == 0x28 && num == 0 : event == 0x29 && num == 1 && w[0] == 0x101);
 }
 
+// One side leaves while its last data is still on the way. The other one must get all of it before it hears about that.
+static void leaveTest(const bool parentLeaves, const bool resets, const uint32_t loss)
+{
+	static G3Rfu a, b;
+	static struct { uint32_t time, size; RfuPacket p; } net[2][200];
+	uint32_t w[RFU_MAX_WORDS], num, in[2] = {0, 0}, sent = 0, got = 0;
+	memset(net, 0, sizeof(net));
+	rfuInit(&a, 1, 0x1111);
+	rfuInit(&b, 2, 0x2222);
+	const uint32_t config = 0x003C0420;
+	w[0] = config; rfuCommand(&a, 0x17, w, 1);
+	w[0] = config; rfuCommand(&b, 0x17, w, 1);
+	rfuCommand(&a, 0x19, w, 0);
+	bool connected = false, left = false, childWaits = false;
+	uint32_t leftTime = 0;
+	for(g_now = 1000; g_now < 8000; g_now++)
+	{
+		G3Rfu *const r[2] = {&a, &b};
+		for(uint32_t i = 0; i < 2; i++)
+		{
+			RfuPacket p;
+			const uint32_t size = rfuSend(r[i], g_now, &p);
+			if(size != 0 && (uint32_t)(next() % 100) >= loss)
+			{
+				net[i][in[i]].time = g_now + 25;
+				net[i][in[i]].size = size;
+				net[i][in[i]++].p  = p;
+				in[i] %= 200;
+			}
+			for(uint32_t j = 0; j < 200; j++) if(net[i][j].time == g_now) rfuReceive(r[1 - i], g_now, &net[i][j].p, net[i][j].size);
+		}
+		if(g_now == 1100) { w[0] = a.id; CHECK(rfuCommand(&b, 0x1F, w, 1) == 0); }
+		if(!connected && b.state == RFU_ST_CHILD && a.slots[0].id != 0)
+		{
+			connected = true;
+			rfuCommand(&a, 0x1B, w, 0);
+			w[0] = 0;
+			rfuCommand(&b, 0x27, w, 0);
+			childWaits = true;
+		}
+		if(!connected) continue;
+		if(g_now % 17 == 0 && !left)
+		{
+			if(sent == 100)
+			{
+				left = true;
+				leftTime = g_now;
+				w[0] = 1;
+				rfuCommand(parentLeaves ? &a : &b, resets ? 0x10 : 0x30, w, resets ? 0 : 1);
+				continue;
+			}
+			if(parentLeaves)
+			{
+				if(sent == 0 || rfuHasEvent(&a))
+				{
+					if(sent != 0) rfuEvent(&a, w, &num);
+					w[0] = 8; w[1] = sent; w[2] = 5;
+					rfuCommand(&a, 0x25, w, 3);
+					sent++;
+				}
+			}
+			else if(b.own - b.acked < RFU_MAX_SEND)
+			{
+				w[0] = 8u<<8; w[1] = sent++; w[2] = 5;
+				rfuCommand(&b, 0x24, w, 3);
+			}
+		}
+		if(parentLeaves && childWaits)
+		{
+			const uint32_t event = rfuEvent(&b, w, &num);
+			if(event == 0x29) { CHECK(left && got == 100 && g_now - leftTime < 700); return; }
+			if(event == 0) continue;
+			if(event == 0x28)
+			{
+				rfuCommand(&b, 0x26, w, 0);
+				CHECK(w[0] == 8 && w[1] == got);
+				got++;
+			}
+			rfuCommand(&b, 0x27, w, 0);
+		}
+		else if(!parentLeaves && g_now % 17 == 5)
+		{
+			rfuCommand(&a, 0x26, w, 0);
+			if(w[0] != 0) { CHECK(w[1] == got); got++; }
+			rfuCommand(&a, 0x11, w, 0);
+			if(left && w[0] == 0) { CHECK(got == 100 && g_now - leftTime < 700); return; }
+		}
+	}
+	CHECK(!"No end.");
+}
+
 int main(int argc, char **argv)
 {
+	for(uint32_t i = 0; i < 40; i++)
+	{
+		g_seed = g_random = i;
+		leaveTest(i & 1, i & 2, i / 4 % 3 * 10);
+	}
 	lostTest(false);
 	lostTest(true);
 	const uint32_t seeds = argc > 1 ? (uint32_t)atoi(argv[1]) : 5;

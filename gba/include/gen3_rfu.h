@@ -36,7 +36,7 @@
 #define RFU_QUEUE         (8u)          // Received packets that the game hasn't read yet. Must be a power of 2.
 #define RFU_MAX_SEND      (8u)          // Packets of a child.
 #define RFU_MAX_OUT       (8u)          // Of a parent. Must be a power of 2.
-#define RFU_OUT_BYTES     (4 * (1 + RFU_PARENT_DATA)) // How much of that goes in one packet for the network.
+#define RFU_OUT_BYTES     (400u)        // How much of that goes in one packet for the network.
 #define RFU_LOG_SIZE      (64u)         // Must be a power of 2.
 
 enum { RFU_ST_IDLE = 0, RFU_ST_PARENT, RFU_ST_CONNECTING, RFU_ST_CHILD };
@@ -71,7 +71,8 @@ typedef struct
 	RfuPacketSlot slots[RFU_SLOTS];
 	uint32_t game[RFU_GAME_WORDS];
 	uint8_t count;     // Of the data below.
-	uint8_t reserved[3];
+	uint8_t left;      // The sender has ended this connection. This is only for the data that is still missing.
+	uint8_t reserved[2];
 	union
 	{
 		uint8_t parentData[RFU_OUT_BYTES]; // For each one its size and the bytes.
@@ -102,6 +103,8 @@ typedef struct
 	uint32_t console, time;
 	uint32_t first, acked;     // Of our data.
 	uint32_t received, read;   // Of theirs.
+	bool gone;                 // The child has left, but the game hasn't read everything yet.
+	uint32_t goneTime;
 	RfuChildData queue[RFU_QUEUE];
 } RfuSlot;
 
@@ -175,6 +178,15 @@ typedef struct
 	RfuLog log[RFU_LOG_SIZE];
 	uint32_t logCount;
 	uint32_t logSent, logTime;
+
+	// As child: The parent has left, but the game hasn't read everything yet.
+	bool gone, goneComplete;
+	uint32_t goneTime;
+
+	// After leaving a connection, until the others have everything.
+	bool leaving;
+	uint32_t leaveTime, leaveSent;
+	RfuPacket farewell;
 	uint32_t error[2];         // From the game, see RFU_CMD_ERROR.
 	uint32_t errorTime;
 	bool hasError;             // The log stops until this is reset.

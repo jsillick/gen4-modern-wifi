@@ -12,4 +12,4 @@ g_header:
 	.word rfuStartCommand
 	.word rfuTimer
 	.word rfuSetError
-	.space 36
+	.space 40

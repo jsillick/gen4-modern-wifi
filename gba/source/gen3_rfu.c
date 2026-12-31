@@ -33,6 +33,9 @@
 #define AFTER_MS      (1000u)  // How long the others still hear from it afterwards.
 #define FRESH_MS      (400u)   // How long another parent can be found after its last packet.
 #define LOST_MS       (3000u)
+#define LEAVE_MS      (400u)   // How long to send missing data after leaving a connection.
+#define GONE_MS       (500u)   // Time for the game to read everything after the other side has left.
+#define DRAIN_MS      (60u)    // Its last data has arrived, now it has some time to leave on its own.
 #define CONNECT_MS    (600u)
 #define PACE_MS       (10u)    // The game needs some time between data. Normally it gets one per frame.
 #define RETRY_MS      (100u)   // Then the game hears which children don't have the data yet. It continues after that.
@@ -70,9 +73,26 @@ static void addLog(G3Rfu *const r, const uint32_t command, const uint32_t info)
 	r->log[r->logCount++ % RFU_LOG_SIZE] = (RfuLog){(uint16_t)r->now, (uint8_t)command, (uint8_t)info};
 }
 
+static void buildPacket(G3Rfu *r, RfuPacket *p);
+static uint32_t firstOut(const G3Rfu *r);
+
+// The game leaves a connection. It only sees its own side, so the others may still need data.
+static void leave(G3Rfu *const r)
+{
+	const bool missing = (r->state == RFU_ST_PARENT ? firstOut(r) != r->seq : r->state == RFU_ST_CHILD && !r->gone && r->own != r->acked);
+	if(!missing) return;
+	buildPacket(r, &r->farewell);
+	r->farewell.left = 1;
+	r->farewell.open = 0;
+	r->leaving   = true;
+	r->leaveTime = r->now;
+	r->leaveSent = r->now - RESEND_MS;
+}
+
 static void setIdle(G3Rfu *const r)
 {
 	if(r->state == RFU_ST_IDLE) return;
+	r->gone = false;
 	r->state    = RFU_ST_IDLE;
 	r->open     = false;
 	r->idleTime = r->now;
@@ -82,6 +102,7 @@ static void setIdle(G3Rfu *const r)
 
 static void reset(G3Rfu *const r)
 {
+	leave(r);
 	setIdle(r);
 	clear(r->game, sizeof(r->game));
 	r->maxChildren = RFU_SLOTS;
@@ -130,12 +151,12 @@ static uint32_t childMask(const G3Rfu *const r)
 
 // The game stops until all children have its data and runs one frame each time. The real adapter needs less than a frame
 // for that, but here it takes several. So it can be this many ahead. The queues keep everything in order.
-#define AHEAD         (3u)
+#define AHEAD         (4u)
 
 static uint32_t readyMask(const G3Rfu *const r)
 {
 	uint32_t mask = 0;
-	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && r->seq - r->slots[i].acked <= AHEAD) mask |= 1u<<i;
+	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && (r->slots[i].gone || r->seq - r->slots[i].acked <= AHEAD)) mask |= 1u<<i;
 	return mask;
 }
 
@@ -143,7 +164,7 @@ static uint32_t readyMask(const G3Rfu *const r)
 static uint32_t ackMask(const G3Rfu *const r)
 {
 	uint32_t mask = 0;
-	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && r->slots[i].acked == r->seq) mask |= 1u<<i;
+	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && (r->slots[i].gone || r->slots[i].acked == r->seq)) mask |= 1u<<i;
 	return mask;
 }
 
@@ -181,7 +202,7 @@ static uint32_t connectStatus(const G3Rfu *const r)
 static uint32_t firstOut(const G3Rfu *const r)
 {
 	uint32_t first = r->seq;
-	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && (int32_t)(r->slots[i].acked - first) < 0) first = r->slots[i].acked;
+	for(uint32_t i = 0; i < RFU_SLOTS; i++) if(r->slots[i].id != 0 && !r->slots[i].gone && (int32_t)(r->slots[i].acked - first) < 0) first = r->slots[i].acked;
 	return first;
 }
 
@@ -371,10 +392,15 @@ int32_t rfuCommand(G3Rfu *const r, const uint32_t command, uint32_t *const words
 			if(num != 1) return refuse(words);
 			if(r->state == RFU_ST_PARENT)
 			{
+				if((childMask(r) & ~words[0]) == 0) leave(r);
 				for(uint32_t i = 0; i < RFU_SLOTS; i++) if((words[0]>>i & 1u) && r->slots[i].id != 0) removeChild(r, i);
 				if(!r->open && childMask(r) == 0) setIdle(r);
 			}
-			else setIdle(r);
+			else
+			{
+				leave(r);
+				setIdle(r);
+			}
 			return 0;
 
 		case CMD_CPR_START: // The games don't use this.
@@ -413,7 +439,7 @@ static uint32_t findEvent(const G3Rfu *const r, uint32_t *const word, uint32_t *
 	if(r->state == RFU_ST_CHILD)
 	{
 		// The game answers all data, so it has to wait until there is space for the answer.
-		if(r->queueOut != r->queueIn && r->own - r->acked < RFU_MAX_SEND && r->now - r->readTime >= PACE_MS) return EV_DATA;
+		if(r->queueOut != r->queueIn && (r->gone || r->own - r->acked < RFU_MAX_SEND) && r->now - r->readTime >= PACE_MS) return EV_DATA;
 		return (r->timeoutMs != 0 && waited >= r->timeoutMs ? EV_TIMEOUT : 0);
 	}
 	if(r->lostSlots == 0) return EV_DATA; // It was a parent and there are no children to wait for.
@@ -529,28 +555,30 @@ void rfuNote(G3Rfu *const r, const uint32_t now, const uint32_t type, const uint
 static void checkTime(G3Rfu *const r)
 {
 	for(uint32_t i = 0; i < RFU_SLOTS; i++)
-		if(r->slots[i].id != 0 && r->now - r->slots[i].time > LOST_MS) removeChild(r, i);
-	if(r->state == RFU_ST_CHILD && r->now - r->parentTime > LOST_MS) loseParent(r, true);
+	{
+		const RfuSlot *const s = &r->slots[i];
+		if(s->id == 0) continue;
+		const uint32_t gone = r->now - s->goneTime;
+		if(s->gone ? (s->read == s->received && gone >= DRAIN_MS) || gone > GONE_MS : r->now - s->time > LOST_MS) removeChild(r, i);
+	}
+	if(r->state != RFU_ST_CHILD) return;
+	if(r->gone)
+	{
+		const uint32_t gone = r->now - r->goneTime;
+		if((r->goneComplete && r->queueIn == r->queueOut && r->now - r->readTime >= DRAIN_MS && gone >= DRAIN_MS) || gone > GONE_MS) loseParent(r, false);
+	}
+	else if(r->now - r->parentTime > LOST_MS) loseParent(r, true);
 }
 
 static bool needsResend(const G3Rfu *const r)
 {
 	if(r->state == RFU_ST_PARENT) return ackMask(r) != childMask(r);
-	if(r->state == RFU_ST_CHILD)  return r->own != r->acked;
+	if(r->state == RFU_ST_CHILD)  return r->own != r->acked && !r->gone;
 	return r->state == RFU_ST_CONNECTING;
 }
 
-uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
+static void buildPacket(G3Rfu *const r, RfuPacket *const p)
 {
-	r->now = now;
-	checkTime(r);
-	if(r->state == RFU_ST_IDLE && now - r->idleTime >= AFTER_MS) r->send = false;
-	else if(now - r->sendTime >= (needsResend(r) ? RESEND_MS : KEEP_MS)) r->send = true;
-	if(!r->send) return 0;
-	r->send     = false;
-	r->sendTime = now;
-
-	uint32_t size = RFU_PACKET_HEADER;
 	clear(p, sizeof(*p));
 	p->magic   = RFU_PACKET_MAGIC;
 	p->console = r->console;
@@ -572,7 +600,6 @@ uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
 			pos += d->size;
 			p->count++;
 		}
-		size = RFU_PACKET_HEADER + pos;
 		copy(p->game, r->game, sizeof(p->game));
 		for(uint32_t i = 0; i < RFU_SLOTS; i++)
 		{
@@ -589,10 +616,40 @@ uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
 			p->seq  = r->acked;
 			p->count = (uint8_t)(r->own - r->acked);
 			for(uint32_t i = 0; i < p->count; i++) p->childData[i] = r->sent[(r->acked + i) % RFU_MAX_SEND];
-			size = RFU_PACKET_HEADER + p->count * sizeof(RfuChildData);
 		}
 	}
-	return (size + 3) & ~3u;
+}
+
+static uint32_t packetSize(const RfuPacket *const p)
+{
+	uint32_t size = 0;
+	if(p->state == RFU_ST_PARENT) for(uint32_t i = 0; i < p->count; i++) size += 1 + p->parentData[size];
+	else size = p->count * sizeof(RfuChildData);
+	return (RFU_PACKET_HEADER + size + 3) & ~3u;
+}
+
+uint32_t rfuSend(G3Rfu *const r, const uint32_t now, RfuPacket *const p)
+{
+	r->now = now;
+	checkTime(r);
+	if(r->leaving && now - r->leaveTime > LEAVE_MS) r->leaving = false;
+	if(r->leaving)
+	{
+		// Nothing else until then, because the others would forget this connection.
+		if(now - r->leaveSent < RESEND_MS) return 0;
+		r->leaveSent    = now;
+		r->farewell.num = ++r->num;
+		copy(p, &r->farewell, sizeof(*p));
+		return packetSize(p);
+	}
+	if(r->state == RFU_ST_IDLE && now - r->idleTime >= AFTER_MS) r->send = false;
+	else if(now - r->sendTime >= (needsResend(r) ? RESEND_MS : KEEP_MS)) r->send = true;
+	if(!r->send) return 0;
+	r->send     = false;
+	r->sendTime = now;
+
+	buildPacket(r, p);
+	return packetSize(p);
 }
 
 // Returns false for old packets.
@@ -617,7 +674,7 @@ static bool updatePeer(G3Rfu *const r, const RfuPacket *const p)
 	peer->num     = p->num;
 	peer->time    = r->now;
 	peer->id      = p->id;
-	peer->state   = p->state;
+	peer->state   = (p->left ? RFU_ST_IDLE : p->state);
 	peer->open    = p->open;
 	peer->nextSlot = 0;
 	while(peer->nextSlot < RFU_SLOTS - 1 && p->slots[peer->nextSlot].id != 0) peer->nextSlot++;
@@ -633,13 +690,20 @@ static void fromChild(G3Rfu *const r, const RfuPacket *const p)
 	{
 		RfuSlot *const s = &r->slots[i];
 		if(s->id == 0 || s->console != p->console) continue;
-		if(forUs && s->session == p->session) num = i;
-		else removeChild(r, i); // It left or it's a new connection.
+		if(forUs && s->session == p->session)
+		{
+			num = i;
+			if(!p->left || s->gone) continue;
+		}
+		else if(forUs) { removeChild(r, i); continue; } // A new connection.
+		else if(s->gone) continue;
+		s->gone     = true;
+		s->goneTime = r->now;
 	}
 	if(num == RFU_SLOTS)
 	{
 		num = freeSlot(r);
-		if(!forUs || p->state != RFU_ST_CONNECTING || !r->open || num == 0xFF) return;
+		if(!forUs || p->left || p->state != RFU_ST_CONNECTING || !r->open || num == 0xFF) return;
 		RfuSlot *const s = &r->slots[num];
 		clear(s, sizeof(*s));
 		s->id      = p->id;
@@ -662,13 +726,21 @@ static void fromChild(G3Rfu *const r, const RfuPacket *const p)
 	if(p->count != 0) r->send = true; // So the child hears that we have it.
 }
 
+static void parentLeft(G3Rfu *const r, const bool complete)
+{
+	if(!r->gone) r->goneTime = r->now;
+	r->gone = true;
+	if(complete) r->goneComplete = true;
+}
+
 static void fromParent(G3Rfu *const r, const RfuPacket *const p)
 {
 	uint32_t num = 0;
 	while(num < RFU_SLOTS && (p->state != RFU_ST_PARENT || p->slots[num].id != r->id || p->slots[num].session != r->session)) num++;
 	if(r->state == RFU_ST_CONNECTING)
 	{
-		if(num == RFU_SLOTS) return; // Not yet.
+		if(num == RFU_SLOTS || p->left) return; // Not yet.
+		r->gone          = r->goneComplete = false;
 		r->state         = RFU_ST_CHILD;
 		r->slot          = num;
 		r->parentSession = p->session;
@@ -681,7 +753,7 @@ static void fromParent(G3Rfu *const r, const RfuPacket *const p)
 	else if(p->console != r->parentConsole) return;
 	else if(num != r->slot || p->session != r->parentSession)
 	{
-		loseParent(r, false);
+		parentLeft(r, true); // Nothing more will come.
 		return;
 	}
 
@@ -704,6 +776,7 @@ static void fromParent(G3Rfu *const r, const RfuPacket *const p)
 		pos += size;
 	}
 	if(p->count != 0) r->send = true;
+	if(p->left) parentLeft(r, r->received + 1 == p->seq + p->count);
 }
 
 void rfuReceive(G3Rfu *const r, const uint32_t now, const RfuPacket *const p, const uint32_t size)
@@ -711,6 +784,29 @@ void rfuReceive(G3Rfu *const r, const uint32_t now, const RfuPacket *const p, co
 	r->now = now;
 	if(size < RFU_PACKET_HEADER || size > sizeof(*p) || p->magic != RFU_PACKET_MAGIC || p->console == r->console || !updatePeer(r, p)) return;
 
+	if(r->leaving)
+	{
+		// Do they have everything?
+		RfuPacket *const f = &r->farewell;
+		if(f->state == RFU_ST_PARENT)
+		{
+			bool missing = false;
+			for(uint32_t i = 0; i < RFU_SLOTS; i++)
+			{
+				RfuPacketSlot *const slot = &f->slots[i];
+				if(slot->id == p->id && (p->state != RFU_ST_CHILD || p->parent != f->id || p->session != slot->session || p->ack + 1 == f->seq + f->count)) slot->id = 0;
+				if(slot->id != 0) missing = true;
+			}
+			if(!missing) r->leaving = false;
+		}
+		else if(p->id == f->parent)
+		{
+			bool missing = false;
+			for(uint32_t i = 0; i < RFU_SLOTS && p->state == RFU_ST_PARENT; i++)
+				if(p->slots[i].id == f->id && p->slots[i].session == f->session && p->slots[i].ack != f->seq + f->count) missing = true;
+			if(!missing) r->leaving = false;
+		}
+	}
 	if(r->state == RFU_ST_PARENT) fromChild(r, p);
 	else if((r->state == RFU_ST_CONNECTING && p->id == r->parent) || r->state == RFU_ST_CHILD) fromParent(r, p);
 }
