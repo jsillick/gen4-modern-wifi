@@ -30,6 +30,7 @@
 #define RFU_TRIES     (20u)        // About a second. One failed command is a communication error.
 #define RFU_TIMEOUT   (228u * 2)   // Like TIMEOUT_LINES.
 #define RFU_PAUSE     (250u)       // Lines between tries, except for the first.
+#define MAX_CREDIT    (8u)         // Of the 40 packets in the queue of a child for the parent.
 #define MAX_QUEUED    (8u)         // Of 20 (FireRed and LeafGreen) or 32 packets from the parent.
 #define EVENT_TICKS   (16u)        // Of 61 us. Pause before the game asks for an event (again).
 #define EVENT_LINES   (4u)         // How long to wait for the answer, about 250 us.
@@ -497,6 +498,12 @@ void rfuTimer(void)
 	RfuStatus *const s = rfuStatus();
 	rfuStopTimer(s);
 	if(s->isMaster || s->state != ST_WAIT || s->sending) return;
+
+	// Each packet from the parent allows a child to send one, and it also counts them while it's loading something. Then it
+	// doesn't stop when nothing arrives anymore, and gets a communication error because its queue is full. This happened
+	// when Wi-Fi was gone for less than a second. The game keeps commands that it isn't allowed to send yet.
+	volatile uint8_t *const credit = (volatile uint8_t*)g_header.vars.rfuSendCount;
+	if(*credit > MAX_CREDIT) *credit = MAX_CREDIT;
 
 	// The game reads one per frame from its queue, but the interrupt also fills it while the game is busy. It gets a
 	// communication error when it's full.
