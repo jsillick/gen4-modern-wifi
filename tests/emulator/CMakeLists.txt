@@ -50,6 +50,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang") # macOS
 	set(CHIP_OPTIONS "-Wno-c++11-narrowing;-w")
 else()
 	set(CHIP_OPTIONS "-fpermissive;-w")
+	target_compile_options(emu PRIVATE -fno-lifetime-dse) # Otherwise GCC drops the memset() in zeroed.h.
 endif()
 set_source_files_properties(emu/chip.cpp PROPERTIES COMPILE_OPTIONS "${CHIP_OPTIONS}")
 target_link_libraries(emu PRIVATE crypto ${MELONDS_LIBS} Threads::Threads)
