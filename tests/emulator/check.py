@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Runs the core in an emulator (melonDS), with our own DS test program and, if you have them, with real games. See README.md."""
-import argparse, concurrent.futures, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, threading, time
+import argparse, concurrent.futures, glob, hashlib, json, os, re, shutil, socket, struct, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE + '/server')
+import gamespy
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GAMES = {'ADA': 'Diamond', 'APA': 'Pearl', 'CPU': 'Platinum', 'IPK': 'HeartGold', 'IPG': 'SoulSilver',
          'IRB': 'Black', 'IRA': 'White', 'IRE': 'Black 2', 'IRD': 'White 2'} # By the start of the game code.
+WFC = '*.nintendowifi.net' # The name of the login server. Diamond and Pearl have another one, which the * doesn't cover.
+WFC_HOSTS = dict.fromkeys(('ADA', 'APA'), 'nas.test.nintendowifi.net')
 GEN4 = {'ADA': 2, 'APA': 2, 'CPU': 3, 'IPK': 4, 'IPG': 4} # How far down "Nintendo WFC Settings" is in the main menu.
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -32,7 +36,7 @@ def build():
     for path in (core, elf):
         if not os.path.exists(path): sys.exit(f'{path} not found. Build the core first, see the README.md of the repository.')
     os.makedirs(OUT, exist_ok=True)
-    commands = [['cmake', '--build', OUT, '-j', str(os.cpu_count() or 2)]]
+    commands = [['cmake', '--build', OUT, '-j', str(args.j)]]
     if not os.path.exists(OUT + '/CMakeCache.txt'):
         print('Building the emulator. The first time this downloads melonDS and takes some minutes.', flush=True)
         commands.insert(0, ['cmake', '-S', HERE, '-B', OUT])
@@ -78,16 +82,34 @@ def wfc_test(game):
     return (menu(game) + wfc_settings(game) + expect('notpic wfc-connection bottom 0.05', 'chipcmds == 0') + 'tap UP\nrun 20\ntap A\n'
             'wait 1200 connected == 1\nexpect wanted == 1\nwait 1500 gamedhcp >= 1\nwait 600 dns >= 1\nwait 600 http >= 1\n'
             'expect chiperrors == 0\nwait 2400 connected == 0\nexpect failures == 0\n')
+def login_test(game):
+    # With our own login server the test ends well: the game goes back to the settings by itself instead of showing an error.
+    return (menu(game) + wfc_settings(game) + 'tap UP\nrun 20\ntap A\nwait 1200 dns >= 1\ntrust {KEY}\nexpect notpic wfc-connection top 1\n'
+            'wait 1800 connected == 0\nwait 900 pic wfc-connection top 1\nexpect server >= 2\nexpect chiperrors == 0\nexpect failures == 0\n')
+def club_friends():
+    touch = lambda code: ''.join(f'touch {32 + 48 * (int(d) % 5)} {80 + 48 * (int(d) // 5)}\nrun 12\n' for d in code)
+    codes = [gamespy.friend_code(gamespy.profile_of(f'0.0.0.{77 + i}'), 'ADAJ') for i in (0, 1)] # All Gen 4 games use this one.
+    return read_script('club-friends').replace('{codes}', f'on 0\n{touch(codes[1])}on 1\n{touch(codes[0])}')
+def club_trade(): return read_script('club-trade') + 'wait 1500 topeer >= 1\n' + trade_choose('wait 3000 pic trade-choose 3', 'wait 1200 pic trade-confirm bottom 6')
 def trade(choose, confirm):
     own, other = args.hair
-    return read_script('union') + read_script('trade').format(own=own, other=other, choose=choose, confirm=confirm)
+    return read_script('union') + read_script('trade').format(own=own, other=other) + trade_choose(choose, confirm)
+def trade_choose(choose, confirm): return read_script('trade-choose').format(choose=choose, confirm=confirm)
 SEEN = 'run 900\nexpect beaconrecv >= 20\n' + ''.join(f'on {i}\nwait 3000 notpic union-empty top 0.3\n' for i in (0, 1)) + 'on all\n'
 WITH_CORE = expect('start == 1', 'offline == 1', 'chipcmds == 0')
 
 # ---- Running ----
-def run_emulator(name, rom, script, *options, save=None):
+def run_emulator(name, rom, script, *options, save=None, server=None):
     """Returns None or what failed, and the frames per second."""
     folder = f'{WORK}/{name}'; os.makedirs(folder)
+    if server == 'off': # Nobody listens on this port. The key is only there so that the script finds one.
+        with socket.create_server(('127.0.0.1', 0)) as s: port = s.getsockname()[1]
+        with open(folder + '/key', 'wb') as f: f.write(bytes(128))
+        script = script.replace('{KEY}', folder + '/key'); options = ('--server', str(port), *options)
+    elif server: # Our stand-in for Nintendo's servers, a new one for each test.
+        with open(folder + '/server.txt', 'w') as f: process = subprocess.Popen([sys.executable, '-u', HERE + '/server/server.py', folder + '/key', server], stdout=subprocess.PIPE, stderr=f, text=True)
+        try: return run_emulator(name + '/run', rom, script.replace('{KEY}', folder + '/key'), '--server', process.stdout.readline().strip(), '--latency', '30', *options, save=save)
+        finally: process.kill(); process.wait()
     with open(folder + '/script.txt', 'w') as f: f.write(script)
     command = [EMU, '--rom', rom, '--script', folder + '/script.txt', '--shots', folder, '--refs', REFS, '--symbols', SYMBOLS, *options]
     if save: command += ['--save', save]
@@ -199,6 +221,7 @@ def make_refs(roms, saves):
     if 'IPG' in saves:
         add(0, 'union', 'IPG', read_script('union-walk') + 'savefile counter.sav\nrun 900\nref union-empty\n', save=saves['IPG'])
         if not args.quick:
+            add(0, 'club', 'IPG', club_friends(), '--two', *CORE, save=saves['IPG'], server=WFC)
             script = trade('run 1500\non 0\nref trade-choose\non all', 'run 400\non 0\nref trade-confirm\non all')
             add(1, 'trade', 'IPG', script, '--two', save=REFS + '/counter.sav')
     results = []
@@ -227,6 +250,7 @@ def main():
         add(GAMES[game], 'save loads, DSi mode', emulate('dsi', load(game), '--dsi'))
         add(GAMES[game], 'save loads with core, core idle', emulate('core', load(game) + IDLE, *CORE))
         add(GAMES[game], 'WFC connection test with core', emulate('wfc', wfc_test(game), *CORE))
+        add(GAMES[game], 'same with our login server', simple_test(f'{game}-login', roms[game], login_test(game), *CORE, save=saves[game], server=WFC_HOSTS.get(game, WFC)))
     if 'IPG' in saves:
         def union(name, script, *options): return simple_test('union-' + name, roms['IPG'], read_script('union') + script, *options, save=REFS + '/counter.sav')
         add('SoulSilver', 'Union Room, alone: nobody there', union('alone', 'run 900\n' + 'expect pic union-empty top 0.3\nrun 97\n' * 8 + 'expect beaconrecv == 0\n'))
@@ -235,10 +259,17 @@ def main():
         if not args.quick:
             script = trade('wait 4000 pic trade-choose 2', 'wait 1200 pic trade-confirm bottom 6') + WITH_CORE
             add('SoulSilver', 'trade in the Union Room with core', simple_test('trade', roms['IPG'], script, '--two', *CORE, save=REFS + '/counter.sav'), 2)
+            club = dict(save=REFS + '/club#.sav', server=WFC); options = ['--firmware', REFS + '/club#.settings', '--two', *CORE]
+            script = club_trade() + expect('start == 1', 'failures == 0', 'chiperrors == 0')
+            add('SoulSilver', 'online trade in the Wi-Fi Club', simple_test('club', roms['IPG'], script, *options, **club), 2)
+            add('SoulSilver', 'must fail: no packets to the other', must_fail('picture trade-choose', 'broken-club', roms['IPG'], script, '--lose', '100', *options, **club), 2)
+            add('SoulSilver', 'must fail: online trade, server off', must_fail('profile is 0', 'club-off', roms['IPG'], script, *options, **{**club, 'server': 'off'}), 2)
+            add('SoulSilver', 'must fail: online trade, not trusted', must_fail('profile is 0', 'club-trust', roms['IPG'], script.replace('trust {KEY}\n', ''), *options, **club), 2)
     broken = next((g for g in ('CPU', *GEN4) if g in saves), None)
     if broken: # The tests must notice it.
         k = dict(save=saves[broken])
         add(GAMES[broken], 'must fail: wrong Wi-Fi password', must_fail('connected is 0', 'broken-password', roms[broken], wfc_test(broken), *CORE, '--wrong-key', **k))
+        add(GAMES[broken], 'must fail: server not trusted', must_fail('picture wfc-connection', 'broken-trust', roms[broken], login_test(broken).replace('trust {KEY}\n', ''), *CORE, server=WFC_HOSTS.get(broken, WFC), **k))
         add(GAMES[broken], 'must fail: damaged core', must_fail('start is 2', 'broken-core', roms[broken], load(broken) + IDLE, *CORE, '--damage-core', **k))
     if roms:
         add('all', 'flash functions found (PC)', pc_test('game_nvram_test', roms))

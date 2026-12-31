@@ -13,6 +13,7 @@
 #include "DSi_NWifi.h"
 #include "chip.h"
 #include "zeroed.h"
+#include "relay.h"
 using melonDS::u8; using melonDS::u32;
 extern "C" {
 void hmacSha1(const void*, u32, const void*, u32, u8*);
@@ -39,7 +40,8 @@ struct Chip
 
 #include "sim_chip.inc"
 
-	Chip() { aesInit(); setSecurity(""); arpAnswers = true; func0[2] = 2; selected = true; }
+	Relay relay;
+	Chip() { relay.toConsole = [this](const u8 *p, u32 n) { ethFrom(AP, MAC, 0x800, p, n); }; aesInit(); setSecurity(""); arpAnswers = true; func0[2] = 2; selected = true; }
 	~Chip() { if(pcap) fclose(pcap); }
 
 	void capture(const u8 *dst, const u8 *src, const u8 *type, const u8 *data, u32 size)
@@ -102,6 +104,11 @@ struct Chip
 	bool gameTraffic(const u8 *d, u32 size)
 	{
 		const u16 type = d[22] << 8 | d[23]; const u8 *p = d + 24;
+		if(type == 0x806 && Relay::port && size >= 24 + 28 && p[7] == 1 && memcmp(p + 24, ROUTER, 4) != 0 && memcmp(p + 24, OURS, 4) != 0)
+		{
+			u8 a[28] = {0, 1, 8, 0, 6, 4, 0, 2}; memcpy(a + 8, AP, 6); memcpy(a + 14, p + 24, 4); memcpy(a + 18, MAC, 6); memcpy(a + 24, OURS, 4);
+			ethFrom(AP, MAC, 0x806, a, 28); return true; // The router answers for the other console.
+		}
 		if(type != 0x800 || size < 24 + 28) return false;
 		const u16 sp = p[20] << 8 | p[21], dp = p[22] << 8 | p[23];
 		if(p[9] == 17 && dp == 67)
@@ -117,7 +124,7 @@ struct Chip
 		if(p[9] == 17)
 		{
 			stats.gameUdp++;
-			if(dp != 53) return true;
+			if(dp != 53) { if(Relay::port) relay.fromConsole(p, size - 24, now); return true; }
 			const u8 *q = p + 28; const u32 qs = (p[24] << 8 | p[25]) - 8; std::string name; u32 i = 12;
 			while(i < qs && q[i] != 0) { name.append((const char*)q + i + 1, q[i]); name += '.'; i += q[i] + 1; }
 			i += 5; if(i > qs || qs > 400) return true;
@@ -126,6 +133,7 @@ struct Chip
 			const u8 a[16] = {0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ROUTER[0], ROUTER[1], ROUTER[2], ROUTER[3]}; memcpy(r + i, a, 16);
 			udp(ROUTER, p + 12, MAC, 53, sp, r, i + 16, false); return true;
 		}
+		if(p[9] == 6 && Relay::port) { relay.fromConsole(p, size - 24, now); return true; }
 		if(p[9] == 6) { const u32 total = p[2] << 8 | p[3]; if(total >= 40 && total <= size - 24) tcp(p, total); return true; }
 		return false;
 	}
@@ -156,7 +164,7 @@ struct Chip
 	}
 	ChipStats &update()
 	{
-		stats.running = running; stats.boots = boots; stats.keys = keysSet; stats.dhcpRenewals = renewals; stats.disconnects = disconnects;
+		stats.running = running; stats.boots = boots; stats.keys = keysSet; stats.dhcpRenewals = renewals; stats.disconnects = disconnects; stats.server = relay.connections; stats.profile = relay.profile; stats.friends = relay.friends; stats.resent = relay.resent; stats.toPeer = relay.toPeer; stats.fromPeer = relay.fromPeer;
 		return stats;
 	}
 };
@@ -171,9 +179,10 @@ ChipStats chipStats(const void *console)
 	std::lock_guard<std::mutex> l(g_lock); auto i = g_byConsole.find(console);
 	return i == g_byConsole.end() ? ChipStats() : g_chips.at(i->second)->update();
 }
-void chipMac(const void *console, const u8 *mac)
+void chipIdentity(const void *console, const u8 *mac, const int id)
 {
-	std::lock_guard<std::mutex> l(g_lock); auto i = g_byConsole.find(console); if(i != g_byConsole.end()) memcpy(g_chips.at(i->second)->MAC, mac, 6);
+	std::lock_guard<std::mutex> l(g_lock); auto i = g_byConsole.find(console); if(i == g_byConsole.end()) return;
+	Chip &c = *g_chips.at(i->second); memcpy(c.MAC, mac, 6); c.OURS[3] += id; c.relay.setAddress(c.OURS);
 }
 void chipCapture(const void *console, const char *path)
 {
@@ -201,7 +210,7 @@ void DSi_NWifi::SendACMD(MMCAppCommand, u32) {}
 
 void DSi_NWifi::SendCMD(MMCCommand cmd, u32 param)
 {
-	Chip &c = chipOf(this); c.now = (u64)(DSi.ARM7Timestamp / 33.513982); c.stats.commands++;
+	Chip &c = chipOf(this); c.now = (u64)(DSi.ARM7Timestamp / 33.513982); c.stats.commands++; if(Relay::port && c.running) { c.relay.poll(c.now); c.captureQueue(); }
 	const u32 func = param >> 28 & 7, a = param >> 9 & 0x1FFFF;
 	switch((u32)cmd)
 	{

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs one or two emulated consoles without a window and does what a script says. See ../README.md.
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,6 +24,7 @@
 #include "chip.h"
 #include "instance.h"
 #include "zeroed.h"
+#include "relay.h"
 #include "../program/shared.h"
 #include "ds_wifi.h"
 using namespace melonDS;
@@ -29,7 +32,7 @@ using namespace melonDS;
 using Bytes = std::vector<u8>;
 struct Options
 {
-	std::string rom, save, core, shots = ".", refs = ".", pcap;
+	std::string rom, save, firmware, core, shots = ".", refs = ".", pcap;
 	bool dsi = false, jit = true, wrongKey = false, damage = false, start = false;
 	int program = -1; // Mode of our own test program, see shared.h.
 };
@@ -120,6 +123,8 @@ static void addNetwork(Firmware &fw, const bool wrong)
 
 // ---- One console ----
 static const u32 STUB = 0x0CFD0000, RESULT = STUB + 0x100; // Behind the core, see addCore().
+// A # in the name of a file stands for the number of the console.
+static std::string forConsole(std::string s, const int id) { if(const size_t i = s.rfind('#'); i != std::string::npos) s[i] = '0' + id; return s; }
 struct Console
 {
 	Options o; Instance inst; std::unique_ptr<NDS> nds; u32 keys = 0xFFF, frame = 0, coreAddr = 0, sharedAddr = 0;
@@ -134,6 +139,7 @@ struct Console
 		{
 			if(!o.jit) a.JIT = std::nullopt;
 			a.Firmware = Firmware(o.dsi ? 1 : 0); a.Firmware.GetHeader().MacAddr[5] += id; a.Firmware.UpdateChecksums();
+			if(!o.firmware.empty()) { const Bytes f = readFile(forConsole(o.firmware, id)); a.Firmware = Firmware(f.data(), f.size()); return; }
 			if(o.dsi) addNetwork(a.Firmware, o.wrongKey);
 		};
 		if(o.dsi) { DSiArgs a; args(a); nds.reset(makeZeroed<DSi>(std::move(a), &inst)); }
@@ -143,7 +149,7 @@ struct Console
 		NDSCart::NDSCartArgs ca;
 		if(!o.save.empty())
 		{
-			const Bytes s = readFile(o.save); ca.SRAMLength = s.size();
+			const Bytes s = readFile(forConsole(o.save, id)); ca.SRAMLength = s.size();
 			ca.SRAM = std::make_unique<u8[]>(s.size()); memcpy(ca.SRAM.get(), s.data(), s.size());
 		}
 		auto cart = NDSCart::ParseROM(rom.data(), rom.size(), &inst, std::move(ca)); if(!cart) die("not a DS program: " + o.rom);
@@ -155,8 +161,8 @@ struct Console
 			static_cast<DSi_TSC*>(nds->SPI.GetTSC())->SetMode(0); nds->ReleaseScreen();
 		}
 		const auto &h = nds->GetFirmware().GetHeader();
-		chipMac(nds.get(), h.MacAddr.data());
-		if(!o.pcap.empty()) chipCapture(nds.get(), o.pcap.c_str());
+		chipIdentity(nds.get(), h.MacAddr.data(), id);
+		if(!o.pcap.empty()) chipCapture(nds.get(), forConsole(o.pcap, id).c_str());
 		if(!o.core.empty()) addCore();
 		if(o.program >= 0)
 		{
@@ -211,6 +217,30 @@ struct Console
 		nds->RunFrame(); frame++;
 		static thread_local s16 sound[4096]; nds->SPU.ReadOutput(sound, 1024); // Nobody listens, but it must not fill up.
 	}
+	// The game only talks to servers with a certificate from Nintendo's authority. Puts our public key in place of its one, in the
+	// game's list of authorities: name, then the 1024 bits.
+	void trust(const Bytes &key)
+	{
+		static const std::string name = "US, Washington, Nintendo of America Inc, NOA, Nintendo CA, ca@noa.nintendo.com"; u32 found = 0;
+		if(key.size() != 128) die("not a key of 1024 bits");
+		for(u8 *p = nds->MainRAM, *const end = p + 0x400000; (p = (u8*)memmem(p, end - p, name.c_str(), name.size() + 1)) != nullptr; p++)
+		{
+			const u32 at = (p - nds->MainRAM + name.size() + 4) & ~3u; // Where the list says it is?
+			const u32 want[2] = {128, 0x02000000 + at}; if(memmem(nds->MainRAM, 0x400000, want, 8) == nullptr) continue;
+			memcpy(nds->MainRAM + at, key.data(), 128); found++;
+		}
+		if(found == 0) die("the game's list of trusted servers is not in memory");
+	}
+	// The key that our server needs for the list of hosts: 6 letters or digits behind the game's name. So it isn't in this repository.
+	std::string listKey()
+	{
+		static const std::string name = "pokemondpds";
+		for(u8 *p = nds->MainRAM, *const end = p + 0x400000; (p = (u8*)memmem(p, end - p, name.c_str(), name.size() + 1)) != nullptr; p++)
+		{
+			const std::string k((char*)p + name.size() + 1, 6); if(p[name.size() + 7] == 0 && std::all_of(k.begin(), k.end(), [](const char c) { return isalnum((u8)c); })) return k;
+		}
+		die("the game's key for the list of hosts is not in memory");
+	}
 	void setKey(const std::string &k, const bool down)
 	{
 		static const char *const names[] = {"A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y"};
@@ -242,7 +272,7 @@ struct Console
 		const ChipStats c = chipStats(nds.get());
 		const std::map<std::string, u32> other = {
 			{"chipcmds", c.commands}, {"chiperrors", c.errors}, {"boots", c.boots}, {"disconnects", c.disconnects},
-			{"gamedhcp", c.gameDhcp}, {"dns", c.dns}, {"tcp", c.tcp}, {"http", c.http},
+			{"gamedhcp", c.gameDhcp}, {"dns", c.dns}, {"tcp", c.tcp}, {"http", c.http}, {"server", c.server}, {"profile", c.profile}, {"friends", c.friends}, {"resent", c.resent}, {"topeer", c.toPeer}, {"frompeer", c.fromPeer},
 			{"mpsent", inst.mp[0]}, {"mprecv", inst.mp[1]}, {"beaconsent", inst.beacons[0]}, {"beaconrecv", inst.beacons[1]},
 			{"mgmtsent", inst.mgmt[0]}, {"mgmtrecv", inst.mgmt[1]}, {"savewrites", inst.saveWrites}};
 		if(const auto i = other.find(n); i != other.end()) return i->second;
@@ -390,9 +420,19 @@ struct Control
 		else if(c == "keep") { l >> n; kept["@" + n] = consoles[from]->picture(); }
 		else if(c == "savefile")
 		{
-			l >> n; std::ofstream f(refs + "/" + n, std::ios::binary); NDS &d = *consoles[from]->nds;
-			f.write((const char*)d.GetNDSSave(), d.GetNDSSaveLength()); if(!f) die("can't write " + n);
+			// The second name is for the console's settings, where the game leaves its Wi-Fi account.
+			std::string settings; l >> n >> settings;
+			each([&](Console &x)
+			{
+				const auto write = [&](const std::string &file, const u8 *d, const u32 size)
+				{
+					std::ofstream f(refs + "/" + forConsole(file, x.inst.id), std::ios::binary); f.write((const char*)d, size); if(!f) die("can't write " + file);
+				};
+				write(n, x.nds->GetNDSSave(), x.nds->GetNDSSaveLength());
+				if(!settings.empty()) write(settings, x.nds->GetFirmware().Buffer(), x.nds->GetFirmware().Length());
+			});
 		}
+		else if(c == "trust") { l >> n; const Bytes key = readFile(n); each([&](Console &x) { x.trust(key); }); std::ofstream(n + ".list") << consoles[from]->listKey(); }
 		else if(c == "print") { while(l >> n) each([&](Console &x) { printf("%s=%ld ", n.c_str(), x.value(n)); }); printf("\n"); }
 		else if(c == "expect") return condition(l)();
 		else if(c == "wait") { u32 max = 0; l >> max; return wait(condition(l), max); }
@@ -428,12 +468,16 @@ int main(int argc, char **argv)
 		const std::string a = argv[i]; const auto v = [&] { if(++i >= argc) die(a + " needs a value"); return std::string(argv[i]); };
 		if(a == "--rom") o.rom = v();
 		else if(a == "--save") o.save = v();
+		else if(a == "--firmware") o.firmware = v();
 		else if(a == "--script") script = v();
 		else if(a == "--shots") o.shots = v();
 		else if(a == "--refs") o.refs = v();
 		else if(a == "--symbols") readSymbols(v());
 		else if(a == "--pcap") o.pcap = v();
 		else if(a == "--core") o.core = v();
+		else if(a == "--server") Relay::port = std::stoi(v());
+		else if(a == "--latency") Relay::latency = std::stoi(v()) * 1000;
+		else if(a == "--lose") Relay::lose = std::stoi(v());
 		else if(a == "--start") o.start = true;
 		else if(a == "--program") o.program = std::stoi(v());
 		else if(a == "--dsi") o.dsi = true;

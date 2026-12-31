@@ -19,4 +19,5 @@ body = re.sub(r'(?m)^static ', '', body)
 body = re.sub(r'([;}]) static ', r'\1 ', body)
 body = one(body, 'const u8 MAC[6] = {', 'u8 MAC[6] = {') # The console's own one
 body = one(body, ', AP[6] = {', '; const u8 AP[6] = {')
+body = one(body, ', OURS[4] = {', '; u8 OURS[4] = {') # The address from DHCP, too
 open(sys.argv[2], 'w').write('u16 channel = 0; u8 filter = 0; u32 first = 0;\n' + body + '\n')

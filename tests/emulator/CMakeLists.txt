@@ -39,7 +39,7 @@ target_include_directories(crypto PRIVATE "${ROOT}/include")
 target_compile_options(crypto PRIVATE -w)
 
 # Before melonDS's library, so our DSi_NWifi replaces its own one.
-add_executable(emu emu/main.cpp emu/platform.cpp emu/chip.cpp "${GEN}/sim_chip.inc" "${CMAKE_BINARY_DIR}/LocalMP.cpp")
+add_executable(emu emu/main.cpp emu/platform.cpp emu/chip.cpp emu/relay.cpp "${GEN}/sim_chip.inc" "${CMAKE_BINARY_DIR}/LocalMP.cpp")
 file(WRITE "${CMAKE_BINARY_DIR}/LocalMP.cpp.in" "#include \"net/LocalMP.cpp\"\n")
 configure_file("${CMAKE_BINARY_DIR}/LocalMP.cpp.in" "${CMAKE_BINARY_DIR}/LocalMP.cpp" COPYONLY)
 add_dependencies(emu melonds)
