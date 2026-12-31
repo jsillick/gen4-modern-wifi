@@ -12,6 +12,7 @@
 #include "DSi.h"
 #include "DSi_NWifi.h"
 #include "chip.h"
+#include "zeroed.h"
 using melonDS::u8; using melonDS::u32;
 extern "C" {
 void hmacSha1(const void*, u32, const void*, u32, u8*);
@@ -185,7 +186,7 @@ DSi_NWifi::DSi_NWifi(melonDS::DSi& dsi, DSi_SDHost* host) : DSi_SDDevice(host),
 	Mailbox{DynamicFIFO<u8>(1), DynamicFIFO<u8>(1), DynamicFIFO<u8>(1), DynamicFIFO<u8>(1), DynamicFIFO<u8>(1),
 	        DynamicFIFO<u8>(1), DynamicFIFO<u8>(1), DynamicFIFO<u8>(1), DynamicFIFO<u8>(1)}, DSi(dsi)
 {
-	std::lock_guard<std::mutex> l(g_lock); g_chips[this] = std::make_unique<Chip>(); g_byConsole[&dsi] = this;
+	std::lock_guard<std::mutex> l(g_lock); g_chips[this].reset(makeZeroed<Chip>()); g_byConsole[&dsi] = this;
 }
 DSi_NWifi::~DSi_NWifi() { std::lock_guard<std::mutex> l(g_lock); g_chips.erase(this); g_byConsole.erase(&DSi); }
 void DSi_NWifi::Reset() { TransferCmd = 0; TransferAddr = 0; RemSize = 0; IRQ = false; } // The controller's reset. The chip stays as it is.

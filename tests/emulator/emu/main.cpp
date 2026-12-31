@@ -21,6 +21,7 @@
 #include "Platform.h"
 #include "chip.h"
 #include "instance.h"
+#include "zeroed.h"
 #include "../program/shared.h"
 #include "ds_wifi.h"
 using namespace melonDS;
@@ -135,8 +136,8 @@ struct Console
 			a.Firmware = Firmware(o.dsi ? 1 : 0); a.Firmware.GetHeader().MacAddr[5] += id; a.Firmware.UpdateChecksums();
 			if(o.dsi) addNetwork(a.Firmware, o.wrongKey);
 		};
-		if(o.dsi) { DSiArgs a; args(a); nds = std::make_unique<DSi>(std::move(a), &inst); }
-		else { NDSArgs a; args(a); nds = std::make_unique<NDS>(std::move(a), &inst); }
+		if(o.dsi) { DSiArgs a; args(a); nds.reset(makeZeroed<DSi>(std::move(a), &inst)); }
+		else { NDSArgs a; args(a); nds.reset(makeZeroed<NDS>(std::move(a), &inst)); }
 		nds->Reset();
 
 		NDSCart::NDSCartArgs ca;

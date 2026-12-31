@@ -46,7 +46,12 @@ add_dependencies(emu melonds)
 target_include_directories(emu PRIVATE "${MELONDS}/src" "${MELONDS_BUILD}/src" "${GEN}")
 target_compile_definitions(emu PRIVATE JIT_ENABLED)
 target_compile_options(emu PRIVATE -fwrapv)
-set_source_files_properties(emu/chip.cpp PROPERTIES COMPILE_OPTIONS "-fpermissive;-w")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang") # macOS
+	set(CHIP_OPTIONS "-Wno-c++11-narrowing;-w")
+else()
+	set(CHIP_OPTIONS "-fpermissive;-w")
+endif()
+set_source_files_properties(emu/chip.cpp PROPERTIES COMPILE_OPTIONS "${CHIP_OPTIONS}")
 target_link_libraries(emu PRIVATE crypto ${MELONDS_LIBS} Threads::Threads)
 
 # Our own DS program, which stands in for a game.

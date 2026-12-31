@@ -11,7 +11,7 @@ tests/emulator/check.py --roms FOLDER --quick             # without the trade, w
 tests/emulator/check.py --roms FOLDER --only wfc          # only tests with this text in the game or name
 ```
 
-This needs Linux on x86-64, CMake, Python 3, a C++20 compiler, git and devkitARM. The first run downloads and builds melonDS.
+This needs Linux on x86-64 or macOS on Apple Silicon, CMake, Python 3, a C++20 compiler, git and devkitARM. The first run downloads and builds melonDS.
 Instead of the options you can set `POKEMON_ROMS` and `POKEMON_SAVES`. `--core` and `--elf` test another build of the core,
 `-j` sets the number of threads (default: all cores). The exit code is 0 when everything passed.
 
