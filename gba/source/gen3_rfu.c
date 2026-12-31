@@ -36,7 +36,7 @@
 #define CABLE_MS      (5000u)  // How long another console with a game for the cable stays visible.
 #define LEAVE_MS      (400u)   // How long to send missing data after leaving a connection.
 #define GONE_MS       (500u)   // Time for the game to read everything after the other side has left.
-#define DRAIN_MS      (60u)    // Its last data has arrived, now it has some time to leave on its own.
+#define DRAIN_MS      (250u)   // Its last data has arrived. The game can have several frames of it in its queue, and then leaves on its own.
 #define CONNECT_MS    (600u)
 #define PACE_MS       (10u)    // The game needs some time between data. Normally it gets one per frame.
 #define RETRY_MS      (100u)   // Then the game hears which children don't have the data yet. It continues after that.
