@@ -38,6 +38,7 @@ static vu32 g_giveUp = 0;
 static bool g_core1;
 static bool g_patched = false;
 static G3Tunnel g_tunnel;
+static vu32 g_hookFrames = 0;
 
 static u32 getMs(void)
 {
@@ -80,9 +81,51 @@ static bool step(void)
     return true;
 }
 
+// The game gets an error if we don't answer for too long, so the log shows when this happens.
+#define PAUSE_MS         (20u)
+#define LOOP_PAUSE_MS    (80u)
+extern u8 g_wifiCode[];
+extern u8 g_wifiCodeEnd[];
+
+static u32 inUnits(u32 ms)
+{
+    ms /= 4;
+    return (ms > 0xFF ? 0xFF : ms);
+}
+
+static __attribute__((noinline)) void notePause(u32 ticks, u32 frames)
+{
+    G3Rfu *r = &g_tunnel.rfu;
+    const u32 now = getMs();
+    rfuNote(r, now, RFU_LOG_POLL, inUnits(ticks / TICKS_PER_MS));
+    rfuNote(r, now, RFU_LOG_FRAMES, frames);
+
+    // Return addresses on the stack.
+    u32 found = 0;
+    const vu32 *sp = __builtin_frame_address(0);
+    for(u32 i = 0; i < 40 && found < 6; i++)
+    {
+        const u32 offset = sp[i] - (u32)g_wifiCode;
+        if(offset >= (u32)(g_wifiCodeEnd - g_wifiCode)) continue;
+        rfuNote(r, now, RFU_LOG_CALLERS + found++, offset>>8);
+        rfuNote(r, now, RFU_LOG_CALLERS + found++, offset);
+    }
+}
+
+static void checkPause(void)
+{
+    static u32 last = 0, lastFrames = 0;
+    const u32 now = (u32)svcGetSystemTick(), frames = g_hookFrames;
+    if(last != 0 && now - last > PAUSE_MS * TICKS_PER_MS) notePause(now - last, frames - lastFrames);
+    last = now;
+    lastFrames = frames;
+}
+
 void linkPoll(void)
 {
-    if(!g_patched || !step()) return;
+    if(!g_patched) return;
+    checkPause();
+    if(!step()) return;
 
     // Usually this is over after less than 1 ms.
     const u32 start = (u32)svcGetSystemTick();
@@ -112,6 +155,7 @@ void linkThreadStart(void *arg)
 
 void linkFrame(void (*thread)(void *), void *stackTop)
 {
+    g_hookFrames++;
     if(g_frame > WIFI_FRAME) return;
 
     u32 handle = 0;
@@ -135,7 +179,11 @@ u32 linkSendPacket(void *packet)
 {
     if(!g_patched) return 0;
 
-    const u32 now = getMs(), size = g3Send(&g_tunnel, now, packet);
+    static u32 last = 0;
+    const u32 now = getMs();
+    if(last != 0 && now - last > LOOP_PAUSE_MS) rfuNote(&g_tunnel.rfu, now, RFU_LOG_LOOP, inUnits(now - last));
+    last = now;
+    const u32 size = g3Send(&g_tunnel, now, packet);
     if(size != 0) return size;
     const u32 rfuSize = rfuSend(&g_tunnel.rfu, now, packet);
     return (rfuSize != 0 ? rfuSize : rfuSendLog(&g_tunnel.rfu, now, packet));

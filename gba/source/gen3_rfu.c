@@ -490,6 +490,20 @@ uint32_t rfuByte(G3Rfu *const r, const uint32_t pos, const uint32_t in)
 	return (!r->damaged && pos - size < RFU_REPLY_SIZE(r->reply[1]) ? r->reply[pos - size] : 0);
 }
 
+void rfuEnd(G3Rfu *const r, const uint32_t pos)
+{
+	const uint32_t size = RFU_REQUEST_SIZE(r->request[2]);
+	if(pos < size) addLog(r, RFU_LOG_BROKEN, pos);
+	else if(r->damaged) addLog(r, RFU_LOG_DAMAGED, r->request[0]);
+	else if(pos < size + RFU_REPLY_SIZE(r->reply[1])) addLog(r, RFU_LOG_BROKEN, 0x80 | (pos - size));
+}
+
+void rfuNote(G3Rfu *const r, const uint32_t now, const uint32_t type, const uint32_t info)
+{
+	r->now = now;
+	addLog(r, type, info);
+}
+
 static void checkTime(G3Rfu *const r)
 {
 	for(uint32_t i = 0; i < RFU_SLOTS; i++)

@@ -10,7 +10,8 @@ NAMES = {0x10: 'reset', 0x11: 'link status', 0x13: 'system status', 0x14: 'slot 
          0x19: 'open', 0x1A: 'children?', 0x1B: 'close', 0x1C: 'search', 0x1D: 'parents?', 0x1E: 'end search', 0x1F: 'connect',
          0x20: 'connected?', 0x21: 'end connect', 0x24: 'send', 0x25: 'send+wait', 0x26: 'receive', 0x27: 'wait', 0x30: 'disconnect',
          0x37: 'wait again', 0x3D: 'stop', 2: 'hello', 0xD0: '  data arrived', 0xF0: 'REFUSED', 0xE7: 'event timeout', 0xE8: 'event data',
-         0xE9: 'event disconnected'}
+         0xE9: 'event disconnected',
+         0xB0: 'EXCHANGE BROKEN', 0xB1: 'EXCHANGE DAMAGED', 0xA0: 'PAUSE (x4 ms)', 0xA1: 'WI-FI PAUSE (x4 ms)', 0xA2: '  frames'}
 
 out = open(sys.argv[1], 'a', buffering=1) if len(sys.argv) > 1 else None
 def show(text):

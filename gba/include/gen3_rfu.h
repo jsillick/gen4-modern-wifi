@@ -117,7 +117,14 @@ enum
 {
 	RFU_LOG_EVENT   = 0xE0, // Plus the lower half of the event. Info: whether it had a word.
 	RFU_LOG_DATA    = 0xD0, // Data from the parent has arrived. Info: number.
-	RFU_LOG_REFUSED = 0xF0  // Info: command.
+	RFU_LOG_REFUSED = 0xF0, // Info: command.
+	RFU_LOG_BROKEN  = 0xB0, // The game gave up during an exchange. Info: number of bytes, plus 0x80 in our answer.
+	RFU_LOG_DAMAGED = 0xB1, // The sum of the game was wrong. Info: command.
+	// Pauses of our code (game_link.c), written afterwards.
+	RFU_LOG_POLL    = 0xA0, // We didn't look at the game. Info: length in units of 4 ms.
+	RFU_LOG_LOOP    = 0xA1, // The Wi-Fi code didn't ask for packets. Same.
+	RFU_LOG_FRAMES  = 0xA2, // Frames of AgbBg during the first one.
+	RFU_LOG_CALLERS = 0xC0  // 0xC0-0xC5: The last functions of the Wi-Fi code that were active in the first one, 2 for each address.
 };
 
 typedef struct
@@ -181,6 +188,10 @@ bool rfuHasEvent(const G3Rfu *r); // Whether rfuEvent() would return one.
 
 // Byte number pos of an exchange. Returns our byte.
 uint32_t rfuByte(G3Rfu *r, uint32_t pos, uint32_t in);
+void rfuEnd(G3Rfu *r, uint32_t pos); // The game has ended it after so many bytes.
+
+// Adds something to the log.
+void rfuNote(G3Rfu *r, uint32_t now, uint32_t type, uint32_t info);
 
 // For the network. The time is in ms. rfuSend() returns the size of the packet for the other consoles or 0.
 uint32_t rfuSend(G3Rfu *r, uint32_t now, RfuPacket *p);

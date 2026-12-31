@@ -165,6 +165,7 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
     const uint32_t in = keycnt & G3_MASK;
     if((in & G3_LINK) == 0)
     {
+        if(t->linked && t->isRfu) rfuEnd(&t->rfu, t->pos);
         t->linked = false;
         return false;
     }

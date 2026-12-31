@@ -26,7 +26,7 @@
 #define TRIES         (4u)
 #define RELEASE_LINES (120u)       // About 7.6 ms. The ARM11 can pause for 5 ms.
 
-#define RFU_TRIES     (3u)
+#define RFU_TRIES     (12u)        // More than a second. The ARM11 sometimes pauses for 0.3 seconds, and one failed command is an error.
 #define EVENT_TICKS   (16u)        // Of 61 us. Pause before the game asks for an event (again).
 #define EVENT_LINES   (4u)         // How long to wait for the answer, about 250 us.
 #define IRQ_VCOUNT    (4u)
