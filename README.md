@@ -62,6 +62,9 @@ versions mean no modern Wi-Fi, not a crash.
 Some optional tests need files that are not part of this repository (game code or the 3DS's DS launcher), see
 `tests/CMakeLists.txt`. Never commit those.
 
+`tests/emulator/check.py` runs the core in a DS emulator, also with your own games. It's separate from the tests above, see
+[its README](tests/emulator/README.md).
+
 ## License
 
 GPL-3.0-or-later, with parts of some files under MIT, Apache-2.0 or zlib as their SPDX headers say. See `LICENSE` and `LICENSES/`.
@@ -79,3 +82,4 @@ Claude helped with have a `Co-Authored-By: Claude` line.
 * **[@adlerjohn](https://github.com/adlerjohn)** for [gen4-wpa](https://github.com/adlerjohn/gen4-wpa), the base of the Nintendo WFC hooks for DS games
 * **derrek** and **[@profi200](https://github.com/profi200)** for the TMIO driver of libn3ds
 * **[Luma3DS](https://github.com/LumaTeam/Luma3DS)** for the font and **[libctru](https://github.com/devkitPro/libctru)** for the system calls of the GBA program
+* **Luigi Auriemma** for [enctypex_decoder](https://aluigi.org), the base of a cipher in the login server of the emulator tests

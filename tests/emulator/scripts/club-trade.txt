@@ -1,0 +1,47 @@
+# SoulSilver, two consoles with the save of club-friends.txt: into the Wi-Fi Club, where they see each other as friends. Console 0
+# offers a trade at the machine, console 1 applies for it. Then the trade as in the Union Room.
+on all
+mash START 40 3000 pic IPG-menu 6
+run 20
+tap A
+run 300
+mash A 60 6000 wanted == 1
+wait 3000 dns >= 1
+trust {KEY}
+# Past the certificate and the login: the connection for the friends
+wait 1500 profile >= 1
+wait 1200 friends >= 1
+run 300
+# To the machine
+press UP
+run 40
+release UP
+run 30
+press UP
+run 40
+release UP
+run 30
+press UP
+run 40
+release UP
+run 30
+# What would you like to seek? Trade
+on 0
+tap UP
+run 20
+tap A
+run 150
+tap DOWN DOWN
+tap A
+on all
+run 300
+# Next to console 0 on the screen of console 1: apply
+on 1
+press LEFT
+run 14
+release LEFT
+run 20
+tap A
+run 200
+tap A
+on all
