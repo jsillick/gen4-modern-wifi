@@ -198,6 +198,39 @@ if(LUMA_DIR)
 	set_property(TEST gba_firmware gba_settings gba_patch PROPERTY TIMEOUT 60)
 endif()
 
+# The parts of open_agb_firm for the same: Reading the firmware from a made up eMMC and the networks. Only with
+# -DOAF_DIR=<open_agb_firm with its submodules>.
+set(OAF_DIR "" CACHE PATH "open_agb_firm (jsillick/open_agb_firm)")
+if(OAF_DIR)
+	get_filename_component(OAF "${OAF_DIR}" ABSOLUTE)
+	set(LIBN3DS "${OAF}/libraries/libn3ds")
+	# FatFs makes the disks for the tests of open_agb_firm's reader.
+	add_library(oaf_fatfs STATIC "${LIBN3DS}/libraries/fatfs/source/ff.c" "${LIBN3DS}/libraries/fatfs/source/ffunicode.c"
+		"${LIBN3DS}/source/arm9/fatfs/ffsystem.c")
+	foreach(name fat firmware networks)
+		add_executable(oaf_${name}_test oaf/${name}_test.c)
+		target_link_libraries(oaf_${name}_test PRIVATE oaf_fatfs)
+		add_test(NAME oaf_${name} COMMAND oaf_${name}_test)
+		set_property(TEST oaf_${name} PROPERTY TIMEOUT 60)
+	endforeach()
+	foreach(name oaf_fatfs oaf_fat_test oaf_firmware_test oaf_networks_test)
+		set_target_properties(${name} PROPERTIES C_STANDARD 23)
+		# oaf/include has simple versions of some headers for the hardware.
+		target_include_directories(${name} PRIVATE oaf/include "${OAF}/include" "${OAF}/source" "${LIBN3DS}/include"
+			"${LIBN3DS}/source" "${LIBN3DS}/libraries" "${LIBN3DS}/libraries/fatfs/source")
+		target_compile_definitions(${name} PRIVATE __ARM9__)
+		target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -Wno-deprecated-declarations -fsanitize=address,undefined
+			-fno-sanitize-recover=all)
+		target_link_options(${name} PRIVATE -fsanitize=address,undefined)
+	endforeach()
+	# Both repositories have a copy of these.
+	foreach(h ds_wifi.h gba_wifi_oaf.h)
+		add_test(NAME oaf_same_${h} COMMAND ${CMAKE_COMMAND} -E compare_files "${ROOT}/include/${h}" "${OAF}/include/${h}")
+	endforeach()
+else()
+	message(STATUS "Skipping the tests of open_agb_firm, they need -DOAF_DIR=<open_agb_firm>")
+endif()
+
 # The options file that the menus write and the loaders read.
 add_test_program(options_test options_test.c)
 sanitize(options_test -fsanitize=address,undefined)

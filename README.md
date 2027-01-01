@@ -66,6 +66,9 @@ versions mean no modern Wi-Fi, not a crash.
 Some optional tests need files that are not part of this repository (game code or the 3DS's DS launcher), see
 `tests/CMakeLists.txt`. Never commit those.
 
+The tests of the Gen 3 code in [open_agb_firm](https://github.com/jsillick/open_agb_firm) are also here, in `tests/oaf`. They need
+`-DOAF_DIR=<path>` with a checkout of it and its submodules, and are skipped without it.
+
 `tests/emulator/check.py` runs the core in a DS emulator, also with your own games. It's separate from the tests above, see
 [its README](tests/emulator/README.md).
 
