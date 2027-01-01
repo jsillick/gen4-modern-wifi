@@ -207,13 +207,13 @@ if(OAF_DIR)
 	# FatFs makes the disks for the tests of open_agb_firm's reader.
 	add_library(oaf_fatfs STATIC "${LIBN3DS}/libraries/fatfs/source/ff.c" "${LIBN3DS}/libraries/fatfs/source/ffunicode.c"
 		"${LIBN3DS}/source/arm9/fatfs/ffsystem.c")
-	foreach(name fat firmware networks)
+	foreach(name fat firmware networks remote_input)
 		add_executable(oaf_${name}_test oaf/${name}_test.c)
 		target_link_libraries(oaf_${name}_test PRIVATE oaf_fatfs)
 		add_test(NAME oaf_${name} COMMAND oaf_${name}_test)
 		set_property(TEST oaf_${name} PROPERTY TIMEOUT 60)
 	endforeach()
-	foreach(name oaf_fatfs oaf_fat_test oaf_firmware_test oaf_networks_test)
+	foreach(name oaf_fatfs oaf_fat_test oaf_firmware_test oaf_networks_test oaf_remote_input_test)
 		set_target_properties(${name} PROPERTIES C_STANDARD 23)
 		# oaf/include has simple versions of some headers for the hardware.
 		target_include_directories(${name} PRIVATE oaf/include "${OAF}/include" "${OAF}/source" "${LIBN3DS}/include"
@@ -224,7 +224,7 @@ if(OAF_DIR)
 		target_link_options(${name} PRIVATE -fsanitize=address,undefined)
 	endforeach()
 	# Both repositories have a copy of these.
-	foreach(h ds_wifi.h gba_wifi_oaf.h)
+	foreach(h ds_wifi.h gba_wifi_oaf.h ds_wifi_options.h)
 		add_test(NAME oaf_same_${h} COMMAND ${CMAKE_COMMAND} -E compare_files "${ROOT}/include/${h}" "${OAF}/include/${h}")
 	endforeach()
 else()

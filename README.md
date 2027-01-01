@@ -22,7 +22,7 @@ same network. Start a game on each, wait for "Wi-Fi link ready" on the bottom sc
 real cable. Any two of the five games work together as far as the games allow it. FireRed, LeafGreen and Emerald also find
 a Wireless Adapter, so the Union Room and the other wireless features work the same way, between two consoles.
 While the other console runs Ruby or Sapphire, which only know the cable, it's as if the adapter was not plugged in.
-With remote input on, other devices can press buttons in all GBA games. The code is in `gba/`.
+With remote input on, other devices can press buttons in all GBA games, in open_agb_firm only in these five. The code is in `gba/`.
 
 ## Online services
 

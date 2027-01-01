@@ -17,7 +17,7 @@
 #include "ds_wifi.h"
 
 // Also the version of this interface. A loader ignores a file with another one.
-#define GWO_MAGIC              (0x314F5747u) // "GWO1"
+#define GWO_MAGIC              (0x324F5747u) // "GWO2"
 #define GWO_ALIGN              (0x1000u)
 #define GWO_TICKS_PER_MS       (268112u)     // Of GwoHost.getTicks(). The clock is 268111856 Hz.
 #define GWO_MAX_FIRMWARE_SIZE  (0x8000u)
@@ -40,6 +40,9 @@ typedef struct
 	volatile uint32_t error;      // The last one. GWO_ERR_... or from the Wi-Fi code.
 	volatile uint32_t errorStep;
 	volatile uint8_t ip[4];
+	// From another device in the network. The program doesn't press these buttons, GwoHost.pad should have them.
+	volatile uint32_t pressed;    // Bits 0-11: A, B, Select, Start, right, left, up, down, R, L, X, Y. 0 without a connection.
+	volatile uint32_t power;      // How often POWER was pressed.
 } GwoState;
 
 #define GWO_ERR_NO_CONFIG    (100u)
