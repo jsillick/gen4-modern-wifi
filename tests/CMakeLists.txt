@@ -57,6 +57,11 @@ foreach(name gba_host_test gba_tunnel_test gba_rfu_test)
 	target_include_directories(${name} PRIVATE "${ROOT}/gba/include")
 endforeach()
 
+# The program for open_agb_firm: the buttons, and the space behind the game.
+add_test_program(gba_oaf_test gba_oaf_test.c "${ROOT}/gba/source/game_link.c" "${ROOT}/gba/source/gen3_tunnel.c" "${ROOT}/gba/source/gen3_rfu.c")
+target_compile_definitions(gba_oaf_test PRIVATE __ARM11__)
+target_include_directories(gba_oaf_test PRIVATE gba_oaf "${ROOT}/gba/include" "${ROOT}/include")
+
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)"
 	--replace 0x04000208 "(IO_MAP + 0x04000208)")
@@ -96,6 +101,7 @@ foreach(name sim sim_arm11 gba_tunnel_test gba_rfu_test host_test game_wm_test g
 	sanitize(${name} -fsanitize=address,undefined)
 endforeach()
 sanitize(arm7_test -fsanitize=undefined)
+sanitize(gba_oaf_test -fsanitize=address,undefined)
 sanitize(gba_host_test -fsanitize=undefined)
 
 add_test(NAME wifi_arm7 COMMAND sim)
@@ -116,6 +122,7 @@ endforeach()
 add_test(NAME gba_host COMMAND gba_host_test)
 add_test(NAME gba_host_no_networks COMMAND gba_host_test config)
 add_test(NAME gba_host_no_firmware COMMAND gba_host_test fw)
+add_test(NAME gba_oaf COMMAND gba_oaf_test)
 add_test(NAME gba_tunnel COMMAND gba_tunnel_test)
 add_test(NAME gba_rfu COMMAND gba_rfu_test)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
@@ -135,7 +142,9 @@ add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/h
 	"${CORE_BIN_DIR}/pokemon-modern-wifi-3ds.bin" "${ROOT}/include")
 add_test(NAME gba_header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/gba_header_test.py"
 	"${CORE_BIN_DIR}/pokemon-modern-wifi-gba.bin" "${ROOT}/include")
-set_property(TEST header gba_header PROPERTY SKIP_RETURN_CODE 77)
+add_test(NAME gba_oaf_header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/gba_oaf_header_test.py"
+	"${CORE_BIN_DIR}/pokemon-modern-wifi-gba-oaf.bin" "${ROOT}/include")
+set_property(TEST header gba_header gba_oaf_header PROPERTY SKIP_RETURN_CODE 77)
 
 get_property(names DIRECTORY PROPERTY TESTS)
 set_property(TEST ${names} PROPERTY TIMEOUT 60)

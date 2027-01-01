@@ -37,7 +37,8 @@ add_custom_command(OUTPUT gen3_client.h
 set(WIFI ar6k_boot ar6k_htc ar6k_sdio ar6k_wmi net wifi wpa wpa_crypto)
 list(TRANSFORM WIFI PREPEND "${ROOT}/source/wifi/")
 list(TRANSFORM WIFI APPEND ".c")
-add_executable(wifi "${GBA}/wifi/main.c" "${GBA}/wifi/tmio.c" "${GBA}/wifi/start.s" "${GBA}/wifi/input_redirection.c" ${WIFI})
+list(PREPEND WIFI "${GBA}/wifi/main.c" "${GBA}/wifi/tmio.c" "${GBA}/wifi/start.s" "${GBA}/wifi/input_redirection.c")
+add_executable(wifi ${WIFI})
 add_binary(wifi "${ARM11};-mno-unaligned-access;-fPIE;-fvisibility=hidden" "${GBA}/wifi/linker.ld")
 target_include_directories(wifi PRIVATE "${GBA}/include" "${ROOT}/include")
 target_compile_options(wifi PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2>)
@@ -65,3 +66,19 @@ target_link_libraries(${NAME} PRIVATE gcc)
 add_custom_command(TARGET ${NAME} POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
 	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${NAME}> "${OUT_DIR}/${NAME}.bin")
+
+# The same for open_agb_firm (include/gba_wifi_oaf.h): One program that works at any address.
+set(OAF ${NAME}-oaf)
+set(FILES game_link.c gen3_patch.c gen3_rfu.c gen3_tunnel.c)
+list(TRANSFORM FILES PREPEND "${GBA}/source/")
+add_executable(${OAF} "${GBA}/oaf/main.c" ${FILES} ${WIFI} gen3_client.h)
+add_binary(${OAF} "${ARM11};-mno-unaligned-access;-fPIE;-fvisibility=hidden" "${GBA}/oaf/linker.ld")
+target_include_directories(${OAF} PRIVATE "${GBA}/oaf/include" "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_options(${OAF} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-tree-loop-distribute-patterns>)
+target_compile_definitions(${OAF} PRIVATE __ARM11__ GWO $<$<COMPILE_LANGUAGE:C>:NDEBUG HOST_NAME="Nintendo 3DS" WIRELESS_LOG=$<BOOL:${WIRELESS_LOG}>>)
+target_link_options(${OAF} PRIVATE -pie -Wl,--gc-sections,--no-dynamic-linker,-z,notext)
+target_link_libraries(${OAF} PRIVATE c gcc)
+add_custom_command(TARGET ${OAF} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} "-DREADELF=${READELF}" "-DELF=$<TARGET_FILE:${OAF}>" -DCODE_END=__code_end__ -P "${GBA}/check_wifi.cmake"
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
+	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${OAF}> "${OUT_DIR}/${OAF}.bin")

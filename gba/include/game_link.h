@@ -23,5 +23,8 @@ void linkReceivePacket(const void *packet, u32 size);
 void linkPatchGame(void);
 bool linkIsPatched(void);
 
+// Whether the buttons are overridden at the moment. Only for hosts where nothing else writes these registers.
+bool linkIsActive(void);
+
 // If the game shows a communication error of the Wireless Adapter: Shows its reason and what happened before. Only with WIRELESS_LOG.
 void linkShowError(void);

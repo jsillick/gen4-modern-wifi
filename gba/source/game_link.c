@@ -15,7 +15,9 @@
 #define REG_LGY_PAD_SEL  (*(vu16 *)(IO_COMMON_BASE + 0x41110))       // Which buttons to override.
 #define REG_LGY_PAD_VAL  (*(vu16 *)(IO_COMMON_BASE + 0x41112))       // 0 = pressed.
 
+#ifndef GBA_ROM
 #define GBA_ROM          ((u8 *)0x08000000) // Only mapped until the GBA starts.
+#endif
 #define GBA_ROM_SIZE     (0x2000000u)
 
 // The lowest. The default for threads in AgbBg is 0x30 and the kernel doesn't switch between threads with the same
@@ -249,6 +251,11 @@ void linkPatchGame(void)
 bool linkIsPatched(void)
 {
     return g_patched;
+}
+
+bool linkIsActive(void)
+{
+    return g_active;
 }
 
 #if WIRELESS_LOG
