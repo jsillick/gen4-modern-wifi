@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// usage: agb_patch_test pokemon-modern-wifi-gba.bin
+// usage: agb_patch_test pokemon-gen3-3ds-link.bin
 // arm9/source/agb_wifi.c of Luma3DS adds the program for GBA games to something that has the same code as AgbBg in the
 // places where Luma looks. Damaged or missing files must not change anything.
 #include <assert.h>
@@ -17,10 +17,10 @@
 #define VARS       (FAST_MEM_ADDR + FAST_SIZE + 0x100u)
 
 // ---- What the code needs from Luma ----
-static u8 fileData[0x40000]; static u32 fileSize, filePos; static int opened; static bool noFile, readFails;
+static u8 fileData[0x80000]; static u32 fileSize, filePos; static int opened; static bool noFile, readFails;
 FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 {
-	assert(strcmp(path, "sdmc:/_nds/pokemon-modern-wifi-gba.bin") == 0 && mode == FA_READ);
+	assert(strcmp(path, "sdmc:/_nds/pokemon-gen3-3ds-link.bin") == 0 && mode == FA_READ);
 	if(noFile) return FR_NO_FILE;
 	fp->obj.objsize = fileSize; filePos = 0; opened++; return FR_OK;
 }
@@ -76,17 +76,26 @@ int main(int argc, char **argv)
 	FILE *const f = argc > 1 ? fopen(argv[1], "rb") : NULL;
 	if(f == NULL) { puts("Build the binaries first."); return 77; }
 	fileSize = fread(fileData, 1, sizeof(fileData), f); fclose(f);
-	GbwHeader *const file = (GbwHeader*)fileData;
+	Gen3LinkHeader *const link = (Gen3LinkHeader*)fileData;
+	const u32 start = link->luma.offset, size0 = link->luma.size;
+	const u8 *const program = fileData + start;
+	GbwHeader *const file = (GbwHeader*)program;
 	baseAddr = file->loadAddr - 0x30000;
 
 	makeAgbBg();
 	noFile = true;    checkFails(MAX_SIZE); noFile = false;
 	readFails = true; checkFails(MAX_SIZE); readFails = false;
 	file->magic++;    checkFails(MAX_SIZE); file->magic--;
+	link->magic++;    checkFails(MAX_SIZE); link->magic--;
 	fileSize -= 32;   checkFails(MAX_SIZE); fileSize += 32; // Not copied completely.
+	link->luma.size -= 32;   checkFails(MAX_SIZE); link->luma.size = size0;
+	link->luma.size = 8;     checkFails(MAX_SIZE); link->luma.size = size0;
+	link->luma.offset += 4;  checkFails(MAX_SIZE); link->luma.offset = start;
+	link->luma.offset = fileSize - 32;  checkFails(MAX_SIZE); link->luma.offset = start;
+	link->luma.offset = 0xFFFFFFE0u;    checkFails(MAX_SIZE); link->luma.offset = start;
 	const u32 oldEnd = file->endAddr; file->endAddr = file->dataAddr + 0x8000; checkFails(MAX_SIZE); file->endAddr = oldEnd;
 	const u32 whole = fileSize; fileSize = 10; checkFails(MAX_SIZE); fileSize = whole;
-	checkFails(CODE_OFFS + 0x30000 + fileSize + 0x8000); // No space.
+	checkFails(CODE_OFFS + 0x30000 + size0 + 0x8000); // No space.
 	checkFails(CODE_OFFS + CODE_SIZE);
 	static const u32 places[] = {INIT, INPUT, PRESENT, LOADED, EVENT, NOTICE};
 	for(u32 i = 0; i < 6; i++) { code[places[i]] ^= 1; before[CODE_OFFS + places[i]] ^= 1; checkFails(MAX_SIZE); } // Unknown code.
@@ -100,8 +109,8 @@ int main(int argc, char **argv)
 		for(u32 j = size; j < MAX_SIZE; j++) assert(image[j] == 0xEE);
 		for(u32 j = CODE_SIZE; j < 0x30000; j++) assert(code[j] == 0); // .bss
 		const GbwHeader *const h = (GbwHeader*)(code + 0x30000);
-		assert(memcmp(code + 0x30000 + sizeof(*h), fileData + sizeof(*h), fileSize - sizeof(*h)) == 0);
-		const GbwData *const d = (GbwData*)(code + 0x30000 + fileSize);
+		assert(memcmp(code + 0x30000 + sizeof(*h), program + sizeof(*h), size0 - sizeof(*h)) == 0);
+		const GbwData *const d = (GbwData*)(code + 0x30000 + size0);
 		assert(d->random[0] != d->random[1] && d->networks[0].ssidSize == 4 && d->firmwareSize == firmwareSize);
 		for(u32 j = 0; j < firmwareSize; j++) assert(d->firmware[j] == 0x5A);
 		for(const u8 *p = d->firmware + firmwareSize; p < image + size; p++) assert(*p == 0);

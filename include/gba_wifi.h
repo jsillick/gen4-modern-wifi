@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Interface between pokemon-modern-wifi-gba.bin, the program for GBA games on the 3DS, and Luma3DS, which adds it to AgbBg:
-// the only process on the ARM11 while a GBA game runs. Loaders copy this file.
+// Interface between the first program in pokemon-gen3-3ds-link.bin (see gen3_link.h) and Luma3DS, which adds it to AgbBg: the only
+// process on the ARM11 while a GBA game runs. Loaders copy this file.
 //
 // What a loader does:
-//  1. Read the file and check magic and size: it ends where GbwData begins (dataAddr - runAddr). Skip it otherwise.
+//  1. Find the program in the file and check magic and size: it ends where GbwData begins (dataAddr - runAddr). Skip it otherwise.
 //  2. Append GbwData. Up to endAddr there is room for it. Set endAddr to the end of the data.
 //  3. Put everything behind AgbBg's code so that it gets loaded to loadAddr.
 //  4. Fill in the second part of GbwHeader and replace the 4 calls in AgbBg.
@@ -16,7 +16,7 @@
 #define GBW_MAGIC              (0x31574247u) // "GBW1"
 #define GBW_MAX_FIRMWARE_SIZE  (0x8000u)
 
-// At the start of the file. All hooks are Thumb functions with bit 0 set.
+// At the start of the program. All hooks are Thumb functions with bit 0 set.
 typedef struct
 {
 	uint32_t magic;

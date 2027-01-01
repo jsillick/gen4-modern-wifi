@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# usage: gba_oaf_header_test.py pokemon-modern-wifi-gba-oaf.bin include_dir
+# usage: gba_oaf_header_test.py oaf.bin include_dir
 # Checks what open_agb_firm relies on (gba_wifi_oaf.h).
 import os, re, struct, sys
 if not os.path.exists(sys.argv[1]):

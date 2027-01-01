@@ -6,13 +6,11 @@
 
 extern DswShared g_shared;
 
-#ifdef __ARM11__
 // For GBA games (gba/wifi/main.c).
 extern uintptr_t g_ioBase;        // Where the registers at 0x10100000 are mapped.
 extern const u8 *g_firmware;      // For the Wi-Fi chip, see ar6k_boot.c.
 extern u32 g_firmwareSize;
 void udpReceived(const u16 port, const u8 *const data, const u32 size);
-#endif
 
 // Gives control back to the host until the next frame.
 void coYield(void);

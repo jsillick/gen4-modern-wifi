@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# usage: gba_header_test.py pokemon-modern-wifi-gba.bin include_dir
+# usage: gba_header_test.py luma.bin include_dir
 # Checks what loaders of the program for GBA games rely on (gba_wifi.h).
 import os, re, struct, sys
 if not os.path.exists(sys.argv[1]):

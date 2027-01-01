@@ -31,17 +31,10 @@ extern "C"
 
 // For simplicity we will name the accessible 2 controllers 1 and 2.
 // The real controller number is in the comment.
-#ifdef __ARM11__
 #include "platform.h"
 #define TMIO1_REGS_BASE (g_ioBase + 0x22000u) // Controller 2. The only one used here.
 #define TMIO2_REGS_BASE (g_ioBase)            // Controller 3. Belongs to others.
 #define TMIO_HCLK       (67027964u) // In Hz.
-#else
-#define TMIO1_REGS_BASE (0x04004A00u) // The WiFi controller. The only one used here.
-#define TMIO2_REGS_BASE (0x04004800u) // SD card and eMMC. Belongs to others.
-
-#define TMIO_HCLK       (33513982u) // In Hz.
-#endif
 
 typedef struct
 {
@@ -93,11 +86,7 @@ ALWAYS_INLINE Tmio* getTmioRegs(const u8 controller)
 
 ALWAYS_INLINE vu32* getTmioFifo(Tmio *const regs)
 {
-#ifdef __ARM11__
 	return (vu32*)((uintptr_t)regs + 0x200000); // The FIFO is in the DMA region.
-#else
-	return &regs->sd_fifo32;
-#endif
 }
 
 
@@ -213,14 +202,9 @@ ALWAYS_INLINE u32 TMIO_clk2div(const u32 clk)
 #define OPTION_BUS_WIDTH4        (0u)    // 4 bit bus width.
 #define OPTION_BUS_WIDTH1        BIT(15) // 1 bit bus width.
 
-#ifdef __ARM11__
 // Card detect time: 0x400<<9 / 67027964 = 0.007821929 seconds.
 // Data timeout:     0x2000<<12 / (67027964 / 2) = 1.001206959 seconds.
 #define OPTION_DEFAULT_TIMINGS   (12u<<4 | 9u)
-#else
-// The longest ones. Same as after a reset of the controller.
-#define OPTION_DEFAULT_TIMINGS   (14u<<4 | 14u)
-#endif
 
 // REG_SD_ERR_STATUS1/2  Write 0 to acknowledge a bit.
 // TODO: Are all of these actually supported on this controller?
@@ -406,11 +390,7 @@ u32 TMIO_sendCommandTwice(TmioPort *const port, const u16 cmd, const u32 arg1, c
  */
 ALWAYS_INLINE void TMIO_setClock(TmioPort *const port, const u32 clk)
 {
-#ifdef __ARM11__
 	port->sd_clk_ctrl = SD_CLK_PWR_SAVE | SD_CLK_EN | TMIO_clk2div(clk)>>2;
-#else
-	port->sd_clk_ctrl = SD_CLK_EN | TMIO_clk2div(clk)>>2;
-#endif
 }
 
 /**

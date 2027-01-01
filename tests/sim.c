@@ -12,14 +12,11 @@
 #include "wifi/wpa.h"
 #include "wifi/wpa_crypto.h"
 #include "wifi/net.h"
-#include "wifi/game_net.h"
 
 DswShared g_shared;
-#ifdef __ARM11__
 uintptr_t g_ioBase; const u8 *g_firmware; u32 g_firmwareSize;
 static u32 udpGot, udpSize; static u16 udpPort; static u8 udpData[64];
 void udpReceived(const u16 port, const u8 *const data, const u32 size) { udpGot++; udpPort = port; udpSize = size; memcpy(udpData, data, size < 64 ? size : 64); }
-#endif
 u32 wifiVariant(void) { return 0; }
 static unsigned g_polls;
 static bool simBlocking = false;
@@ -198,11 +195,9 @@ static void dhcp(const u8 *req, u8 type)
 }
 static u32 disconnects, boots, discovers[2], gameFrames, gameBytes;
 static bool arpAnswers; static u32 questions;
-#ifdef __ARM11__
 // The same program on another console, see netSendPeer().
 static const u8 PEER_MAC[6] = {2, 0, 0, 0, 0, 77}, PEER_IP[4] = {192, 168, 1, 78};
 static u32 peerBroadcasts = 0, peerDirect = 0;
-#endif
 static void fromHost(const u8 *f)
 {
 	const u8 ep = f[0], *const d = f + 6; const u32 s = f[2] | f[3]<<8; u16 id; memcpy(&id, d, 2);
@@ -311,7 +306,6 @@ static void fromHost(const u8 *f)
 		if(!dhcpSilent) dhcp(p + 28, t == 1 ? 2 : 5);
 	}
 	else if(type == 0x800 && p[9] == 6) { gameFrames++; gameBytes += (d[14]<<8 | d[15]) - 8; } // TCP of the game.
-#ifdef __ARM11__
 	else if(type == 0x800 && p[9] == 17 && p[22] == NET_PEER_PORT>>8 && p[23] == (NET_PEER_PORT & 0xFF))
 	{
 		static const u8 all[4] = {255, 255, 255, 255};
@@ -319,7 +313,6 @@ static void fromHost(const u8 *f)
 		if(memcmp(p + 16, all, 4) == 0) { if(memcmp(d + 2, "\xFF\xFF\xFF\xFF\xFF\xFF", 6) != 0) FAIL("peer broadcast"); peerBroadcasts++; }
 		else { if(memcmp(p + 16, PEER_IP, 4) != 0 || memcmp(d + 2, PEER_MAC, 6) != 0) FAIL("peer address"); peerDirect++; }
 	}
-#endif
 	else if(type == 0x806)
 	{
 		if(p[7] == 1 && memcmp(p + 24, ROUTER, 4) == 0)
@@ -382,26 +375,16 @@ static bool noBlockWrites; // A chip that only takes bytes.
 static bool noMultiBlocks; // A chip that only takes one block per command.
 static u32 blockWrites, multiBlocks;
 bool TMIO_present(void) { return true; }
-#ifdef __ARM11__
 // The chip was reset before this.
 void TMIO_init(void)
 {
 	if(*(vu8*)(g_ioBase + 0x40180) != 1 || *(vu16*)(g_ioBase + 0x47014) != 0 || *(vu16*)(g_ioBase + 0x47028) != 1) FAIL("power");
 	selected = running = stubRan = lzDone = false; bmiSize = bmiOutPos = bmiOutSize = 0; memset(hostInterest, 0, sizeof(hostInterest)); memset(func0, 0, sizeof(func0));
 }
-#else
-void TMIO_init(void) {}
-#endif
 void TMIO_deinit(void) {}
 void TMIO_initPort(TmioPort *const p, const u8 n) { memset(p, 0, sizeof(*p)); p->portNum = n; }
 void TMIO_powerupSequence(TmioPort *const p) { (void)p; coYield(); }
-#ifdef __ARM11__
 static bool dsRadio(void) { return false; }
-#else
-// In DS mode the 3DS side leaves the antenna with the radio of the DS. The chip doesn't answer then. Switching it back
-// doesn't touch the firmware in the RAM (test 18).
-static bool dsRadio(void) { return (*(vu16*)(IO_MAP + 0x4004C04) & 0x100) != 0; }
-#endif
 u32 TMIO_sendCommand(TmioPort *const port, const u16 cmd, const u32 arg)
 {
 	coPoll(); if(dsRadio()) return STATUS_ERR_CMD_TIMEOUT;
@@ -464,17 +447,11 @@ static void newGroupKey(u8 counter, u8 index, char fill)
 }
 #define CHECK(x) do { if(!(x)) FAIL("check failed: %s (line %d)", #x, __LINE__); } while(0)
 static void step(u32 n) { for(u32 i = 0; i < n; i++) { coYield(); const u32 r = wifiUpdate(17); CHECK(r == 0); } }
-static void emptyGameQueue(void) { while(gameNetPeek() != NULL) gameNetPop(); }
-// A packet for the game arrives (the queue must be on, see gameNetEnable()).
+// A packet for us arrives.
 static void dataOk(void)
 {
-#ifdef __ARM11__
 	const u32 got = udpGot; udp(ROUTER, OURS, MAC, 5000, 5001, "d", 1, false); step(1);
 	CHECK(udpGot == got + 1 && udpPort == 5001 && udpSize == 1 && udpData[0] == 'd');
-#else
-	emptyGameQueue(); udp(ROUTER, OURS, MAC, 5000, 5001, "d", 1, false); step(1);
-	CHECK(gameNetPeek() != NULL); emptyGameQueue();
-#endif
 }
 static void connectOk(void)
 {
@@ -482,7 +459,6 @@ static void connectOk(void)
 	printf("start: res %X step %u frames %u, polls %u\n", r, st->step, g_shared.frames - s, g_polls - p);
 	CHECK(r == 0); CHECK(memcmp(wifiGetIp(), OURS, 4) == 0);
 }
-#ifdef __ARM11__
 static void setFirmware(void)
 {
 	static u32 fw[9 + 400]; const u32 parts[9] = {0x57463641, 0x524C00, 1203, 0x53FE18, 8, 0x527000, 10, 0x524C00, 4}; memcpy(fw, parts, 36);
@@ -507,7 +483,6 @@ static void testPeer(void)
 	peerMac = AP; dataOk();
 	step(200); peerSend(); CHECK(peerBroadcasts == 3 && peerDirect == 2); // Forgotten.
 }
-#endif
 int main(int argc, char **argv)
 {
 	aesInit();
@@ -522,97 +497,20 @@ int main(int argc, char **argv)
 	CHECK(memcmp(h, "\x75\x0C\x78\x3E\x6A\xB0\xB5\x03\xEA\xA8\x6E\x31\x0A\x5D\xB7\x38", 16) == 0);
 	u8 rc4[9]; memcpy(rc4, "Plaintext", 9); rc4Skip((const u8*)"Key", 3, 0, rc4, 9);
 	CHECK(memcmp(rc4, "\xBB\xF3\x16\xE8\xD9\x40\xAF\x0A\xD3", 9) == 0);
-#ifdef __ARM11__
 	mapIo(0x10100000, 0x50000); g_ioBase = IO_MAP + 0x10100000;
 	*(vu16*)(g_ioBase + 0x47014) = 1;
 	CHECK(wifiStart() == AR6K_ERR_FW_FILE);
 	setFirmware();
-#else
-	// The register that selects the chip.
-	mapIo(0x4004000, 0x1000);
-	*(vu16*)(IO_MAP + 0x4004C04) = 0x101;
-#endif
 	memcpy(g_shared.networks[1].ssid, "Home", 4); g_shared.networks[1].ssidSize = 4; memcpy(g_shared.networks[1].pmk, PMK, 32);
-#ifdef __ARM11__
 	if(strcmp(mode, "peer") == 0) { testPeer(); printf("OK\n"); return 0; }
-#else
-	// Only the firmware in the chip gets started, also for later starts. The same in DSi mode and in DS mode (_ds), where
-	// the antenna is still switched to the radio of the DS. If it is damaged, nothing gets uploaded and the start fails.
-	if(strncmp(mode, "reuse", 5) == 0 || strncmp(mode, "damaged", 7) == 0)
-	{
-		const bool damaged = mode[0] == 'd', ds = strstr(mode, "_ds") != NULL;
-		*(vu16*)(IO_MAP + 0x4004C04) = (ds ? 0x101 : 0x001);
-		ramFw = !damaged;
-		if(damaged)
-		{
-			const u32 r = wifiStart();
-			printf("damaged: res %u step %u\n", r, wifiGetStatus()->step);
-			CHECK(r == AR6K_ERR_NO_FW && wifiGetStatus()->step == WIFI_STEP_FIRMWARE && uploads == 0 && ramBootFails == 1);
-			CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
-			printf("OK\n"); return 0;
-		}
-		connectOk();
-		CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1); // The chip belongs to us now.
-		CHECK(uploads == 0 && ramBootFails == 0 && boots == 1);
-		gameNetEnable(true); dataOk();
-		wifiStop(); connectOk(); CHECK(uploads == 0 && ramBootFails == 0 && boots == 2); // Later starts restart it, too.
-		printf("OK\n"); return 0;
-	}
-	// Frames of the game's own network code (Nintendo WFC).
-	if(strcmp(mode, "game") == 0)
-	{
-		connectOk(); step(1);
-		const u8 other[4] = {192, 168, 1, 99}, tcp[20] = {0x45, 0, 0, 20, 0, 0, 0, 0, 64, 6};
-		udp(ROUTER, OURS, MAC, 5000, 5001, "x", 1, false); step(1); CHECK(gameNetPeek() == NULL); // Off by default.
-		gameNetEnable(true);
-		udp(ROUTER, other, MAC, 53, 5001, "dns", 3, false); step(1);
-		const GameFrame *f = gameNetPeek();
-		CHECK(f != NULL && f->type == 0x800 && f->size == 31 && memcmp(f->src, AP, 6) == 0 && memcmp(f->dst, MAC, 6) == 0);
-		CHECK(memcmp(f->data + 16, other, 4) == 0 && memcmp(f->data + 28, "dns", 3) == 0);
-		gameNetPop(); CHECK(gameNetPeek() == NULL);
-		// Small frames take little room, so bursts of them fit. Also around the end of the buffer.
-		for(int round = 0; round < 3; round++)
-		{
-			for(int i = 0; i < 200; i++) { udp(ROUTER, other, MAC, 80, 5001, "y", 1, false); step(1); }
-			u32 got = 0;
-			for(const GameFrame *g; (g = gameNetPeek()) != NULL; gameNetPop(), got++)
-				CHECK(g->size == 29 && g->data[28] == 'y' && memcmp(g->src, AP, 6) == 0);
-			CHECK(got >= 150 && got < 200); // The rest doesn't fit.
-		}
-		// Sending, also as big as ethernet allows. Byte by byte, so it takes some frames.
-		static u8 big[1500]; memcpy(big, tcp, 20); big[2] = 1500>>8; big[3] = 1500 & 0xFF;
-		CHECK(gameNetQueue(AP, 0x800, big, 1500)); CHECK(gameNetQueue(AP, 0x800, tcp, 20));
-		CHECK(!gameNetQueue(AP, 0x800, big, 1501));
-		step(3); CHECK(gameFrames == 2 && gameBytes == 1520);
-		for(int round = 0; round < 3; round++)
-		{
-			const u32 before = gameFrames;
-			u32 queued = 0;
-			for(int i = 0; i < 300; i++) queued += gameNetQueue(AP, 0x800, tcp, 20);
-			CHECK(queued >= 200 && queued < 300); // The rest doesn't fit.
-			step(queued); CHECK(gameFrames == before + queued);
-		}
-		gameNetEnable(false); udp(ROUTER, other, MAC, 80, 5001, "z", 1, false); step(1); CHECK(gameNetPeek() == NULL);
-		printf("OK\n"); return 0;
-	}
-#endif
 	selected = false; connectOk();          // Chip not selected yet.
-#ifdef __ARM11__
 	CHECK(uploads == 1 && ramBootFails == 0);
-#else
-	CHECK(uploads == 0 && ramBootFails == 0); // The firmware in the RAM survived turning function 1 off and on.
-#endif
-	gameNetEnable(true); dataOk(); step(40); dataOk();
+	dataOk(); step(40); dataOk();
 	connectOk();                            // Chip already running like after the 3DS side used it.
 	const u8 dis[9] = {3, 0, 0xD8, 9, 8, 7, 6, 5, 2}; dataOk(); event(0x1003, dis, 9);
 	coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED); CHECK(wifiGetIp() == NULL);
 	u32 oldBoots = boots, oldFrames = g_shared.frames; connectOk();
-#ifdef __ARM11__
 	CHECK(boots == oldBoots + 1);
-#else
-	// Without starting the chip again. The simulated one is slow. WPA1 has 2 more messages for the group key.
-	CHECK(boots == oldBoots && g_shared.frames - oldFrames < (wpa1 ? 175u : 150u));
-#endif
 	// The network is gone for a while.
 	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
 	g_shared.networks[1].ssid[0] = 'h'; CHECK(wifiStart() == WIFI_ERR_NOT_FOUND); g_shared.networks[1].ssid[0] = 'H';
@@ -633,26 +531,17 @@ int main(int argc, char **argv)
 	printf("key changes and renewals OK\n");
 	// The router never answered until now, so that didn't count as a lost connection.
 	CHECK(questions > 100); arpAnswers = true; step(60 * 12); questions = 0; MINUTES(1); CHECK(questions >= 10 && questions <= 13);
-	questions = 0; for(int i = 0; i < 600; i++) { udp(ROUTER, OURS, MAC, 5000, 5001, "p", 1, false); step(1); emptyGameQueue(); } CHECK(questions == 0); // Not needed while playing.
+	questions = 0; for(int i = 0; i < 600; i++) { udp(ROUTER, OURS, MAC, 5000, 5001, "p", 1, false); step(1); } CHECK(questions == 0); // Not needed while playing.
 	arpAnswers = false; step(60 * 7); CHECK(questions >= 2); arpAnswers = true; step(60 * 5); // Some lost packets.
 	arpAnswers = false; u32 lost = 0, lostRes = 0; while(lostRes == 0 && lost < 2000) { coYield(); lostRes = wifiUpdate(17); lost++; }
 	printf("lost: res %u after %u frames\n", lostRes, lost); CHECK(lostRes == WIFI_ERR_LOST && lost > 60 * 4 && lost < 60 * 12); CHECK(wifiGetIp() == NULL);
 	arpAnswers = true; groupReplies = 0; resetGtk(); oldBoots = boots; connectOk(); step(60 * 20);
-#ifndef __ARM11__
-	CHECK(boots == oldBoots);
-#endif
 	groupReplies = 0; resetGtk(); wifiStop(); CHECK(wifiGetIp() == NULL);
 	// Start again.
 	connectOk(); wifiStop();
 	g_shared.networks[1].pmk[0] ^= 1; u32 r = wifiStart(); printf("wrong key: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r != 0);
 	g_shared.networks[1].ssid[0] = 'h'; r = wifiStart(); printf("unknown network: res %X step %u\n", r, wifiGetStatus()->step); CHECK(r == WIFI_ERR_NOT_FOUND);
-#ifdef __ARM11__
 	CHECK(*(vu16*)(g_ioBase + 0x47014) == 1 && *(vu8*)(g_ioBase + 0x40180) == 0 && *(vu16*)(g_ioBase + 0x47028) == 0); // Like before.
 	CHECK(blockWrites == 0 && multiBlocks == 0);
-#else
-	CHECK(*(vu16*)(IO_MAP + 0x4004C04) == 1);
-	CHECK(noBlockWrites ? blockWrites == 0 : blockWrites > 0);
-	CHECK(noMultiBlocks ? multiBlocks == 0 : multiBlocks > 0);
-#endif
 	printf("OK\n"); return 0;
 }
