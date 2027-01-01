@@ -53,7 +53,6 @@
 
 #define CHIP_ID_AR6002        (0x02000001u)
 
-#ifdef __ARM11__
 #define STUB_EXEC_OFFSET      (0x400000u) // RAM is mirrored here for code.
 
 #define FW_MAGIC              (0x57463641u) // "A6FW"
@@ -78,7 +77,6 @@ typedef struct
 	u8 data[];
 } FwFile;
 static_assert(sizeof(FwFile) == 36, "Error: FwFile has the wrong size!");
-#endif
 
 
 
@@ -199,7 +197,6 @@ u32 AR6K_hostInterest(void)
 	return g_hostInterest;
 }
 
-#ifdef __ARM11__
 static u32 bmiLzStart(const u32 addr)
 {
 	const u32 cmd[2] = {BMI_LZ_STREAM_START, addr};
@@ -267,28 +264,11 @@ static u32 upload(const FwFile *const fw)
 	TRY(bmiWriteMem(fw->parts[FW_DATA].addr, data[FW_DATA], fw->parts[FW_DATA].size));
 	return bmiWriteMem32(AR6K_HOST_INTEREST + HI_DSET_LIST_HEAD, fw->parts[FW_DATA].addr);
 }
-#endif
 
 // Same steps as calico (devkitPro) and DSiWifi (Max Thomas).
-// ARM7: Restarts what is in the RAM of the chip. ARM11: Uploads fw first.
-#ifdef __ARM11__
+// Uploads fw first.
 static u32 restart(const FwFile *const fw)
-#else
-static u32 restart(void)
-#endif
 {
-#ifndef __ARM11__ // There the chip was just reset and is already in the boot ROM. It's never an AR6002.
-	u32 chipId;
-	TRY(AR6K_diagRead32(SOC_CHIP_ID, &chipId));
-	g_hostInterest = (chipId == CHIP_ID_AR6002 ? 0x500400u : 0x520000u);
-
-	// Back to the boot ROM. The RAM keeps its contents.
-	TRY(AR6K_diagWrite32(SOC_RESET_CONTROL, RESET_COLD));
-	TIMER_sleepMs(8);
-	u32 cause;
-	TRY(AR6K_diagRead32(SOC_RESET_CAUSE, &cause));
-	if((cause & 7u) != 2) return AR6K_ERR_RESET;
-#endif
 
 	u32 version, type;
 	TRY(AR6K_bmiGetTargetId(&version, &type));
@@ -296,18 +276,10 @@ static u32 restart(void)
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_APP_HOST_INTEREST, 2));
 	TRY(bmiSetRegBits(SOC_LOCAL_SCRATCH0, 1u<<3));
 	TRY(bmiSetRegBits(SOC_SYSTEM_SLEEP, 1));
-#ifndef __ARM11__ // Not needed after a reset.
-	TRY(bmiWriteReg(SOC_CLOCK_CONTROL, 5));
-#endif
 	TRY(bmiWriteReg(SOC_CPU_CLOCK, 0));
-#ifdef __ARM11__
 	TRY(upload(fw));
-#endif
 
 	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_IO_BLOCK_SIZE, AR6K_BLOCK_SIZE));
-#ifndef __ARM11__
-	TRY(bmiWriteMem32(AR6K_HOST_INTEREST + HI_MBOX_YIELD_LIMIT, 0x63));
-#endif
 
 	const u32 cmd = BMI_DONE;
 	TRY(bmiCmd(&cmd, 1, NULL, 0));
@@ -319,19 +291,12 @@ static u32 restart(void)
 		u32 ready;
 		TRY(AR6K_diagRead32(AR6K_HOST_INTEREST + HI_BOARD_DATA_INITED, &ready));
 		if(ready != 0) break;
-#ifdef __ARM11__
 		if(getMs() - start > 3000) return AR6K_ERR_TIMEOUT;
-#else
-		if(getMs() - start > 3000) return AR6K_ERR_NO_FW; // Most likely the firmware isn't there anymore.
-#endif
 
 		TIMER_sleepMs(1);
 	}
 
 	// The board data of the AR6002 has another format.
-#ifndef __ARM11__
-	if(chipId == CHIP_ID_AR6002) return 0;
-#endif
 	u32 boardData, boardVersion;
 	TRY(AR6K_diagRead32(AR6K_HOST_INTEREST + HI_BOARD_DATA, &boardData));
 	TRY(AR6K_diagRead32(boardData + BOARD_VERSION, &boardVersion));
@@ -340,13 +305,6 @@ static u32 restart(void)
 
 u32 AR6K_restartFirmware(void)
 {
-#ifdef __ARM11__
 	const FwFile *const fw = getFirmware();
 	return (fw != NULL ? restart(fw) : AR6K_ERR_FW_FILE);
-#else
-	// Only restarts the firmware that the 3DS side (or on a DSi its launcher or Unlaunch) has left in the chip's RAM. AR6K_powerOn() and AR6K_sdioInit() don't
-	// damage it, and in DS mode AR6K_powerOn() first takes the chip back from the radio of the DS, which doesn't touch the
-	// RAM either. There is no copy of the firmware in our memory to upload instead: It would cost up to 64 KB of RAM.
-	return restart();
-#endif
 }

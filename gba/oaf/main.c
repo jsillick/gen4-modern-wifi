@@ -118,6 +118,8 @@ static void poll(void)
     g_gwoState.failures  = s->failures;
     g_gwoState.stopped   = s->stopped;
     g_gwoState.connected = s->connected;
+    g_gwoState.pressed   = s->pressed;
+    g_gwoState.power     = s->power;
     linkShowError();
 
     // Most of the time should be for the game.
@@ -133,6 +135,7 @@ static void stop(void)
     AR6K_powerOff();
     writePad(*g_gwoHost.pad);
     g_gwoState.connected = 0;
+    g_gwoState.pressed   = 0;
     g_gwoState.stopped   = 1;
 }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Interface between pokemon-modern-wifi-gba-oaf.bin, the program for GBA games in open_agb_firm, and open_agb_firm, which
-// runs it on core 1. Loaders copy this file. gba_wifi.h is the same for Nintendo's AGB_FIRM.
+// Interface between the second program in pokemon-gen3-3ds-link.bin (see gen3_link.h) and open_agb_firm, which runs it on core 1.
+// Loaders copy this file. gba_wifi.h is the same for Nintendo's AGB_FIRM.
 //
 // What a loader does:
-//  1. Read the file and check magic and sizes. Skip it otherwise.
+//  1. Find the program in the file and check magic and sizes. Skip it otherwise.
 //  2. Put it at an address that is a multiple of GWO_ALIGN with memSize bytes of room, outside of FCRAM. Nothing has to be
 //     cleared. The first codeSize bytes must be executable and are never written, the rest must be writable.
 //  3. Call everything from the same core, in privileged mode, with the registers at 0x10100000 (and the FIFO of the Wi-Fi
@@ -17,7 +17,7 @@
 #include "ds_wifi.h"
 
 // Also the version of this interface. A loader ignores a file with another one.
-#define GWO_MAGIC              (0x314F5747u) // "GWO1"
+#define GWO_MAGIC              (0x324F5747u) // "GWO2"
 #define GWO_ALIGN              (0x1000u)
 #define GWO_TICKS_PER_MS       (268112u)     // Of GwoHost.getTicks(). The clock is 268111856 Hz.
 #define GWO_MAX_FIRMWARE_SIZE  (0x8000u)
@@ -40,6 +40,9 @@ typedef struct
 	volatile uint32_t error;      // The last one. GWO_ERR_... or from the Wi-Fi code.
 	volatile uint32_t errorStep;
 	volatile uint8_t ip[4];
+	// From another device in the network. The program doesn't press these buttons, GwoHost.pad should have them.
+	volatile uint32_t pressed;    // Bits 0-11: A, B, Select, Start, right, left, up, down, R, L, X, Y. 0 without a connection.
+	volatile uint32_t power;      // How often POWER was pressed.
 } GwoState;
 
 #define GWO_ERR_NO_CONFIG    (100u)
@@ -57,7 +60,7 @@ typedef struct
 	const GwoState *state;
 } GwoApi;
 
-// At the start of the file. All sizes are multiples of 32, codeSize is one of GWO_ALIGN.
+// At the start of the program. All sizes are multiples of 32, codeSize is one of GWO_ALIGN.
 typedef struct
 {
 	uint32_t magic;

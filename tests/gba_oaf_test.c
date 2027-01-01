@@ -167,14 +167,17 @@ int main(void)
 	pthread_join(thread, NULL);
 
 	// State and stop, even in the middle of an exchange.
+	g_wifiState.pressed = 0x805; g_wifiState.power = 3; g_pad = GWO_PAD(0x3FF, 0);
 	g_wifiState.connected = 1; g_wifiState.failures = 2; g_wifiState.error = 7; g_wifiState.errorStep = 9; g_wifiState.ip[3] = 77;
 	api->poll();
 	CHECK(api->state->connected == 1 && api->state->failures == 2 && api->state->error == 7 && api->state->errorStep == 9 && api->state->ip[3] == 77);
+	CHECK(api->state->pressed == 0x805 && api->state->power == 3);
 	REG_PADCNT = 0; pollAll();
+	CHECK(regsAre(g_pad)); // Only core 0 decides about the buttons.
 	REG_PADCNT = G3_ENTER; pollAll();
 	CHECK(linkIsActive() && readKeys() == G3_ENTERED);
 	api->stop();
-	CHECK(regsAre(g_pad) && g_powerOffs == 1 && api->state->connected == 0);
+	CHECK(regsAre(g_pad) && g_powerOffs == 1 && api->state->connected == 0 && api->state->pressed == 0);
 	printf("GBA open_agb_firm test OK\n");
 	return 0;
 }

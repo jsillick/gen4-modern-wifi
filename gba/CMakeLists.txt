@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The program for GBA games on the 3DS: pokemon-modern-wifi-gba.bin (include/gba_wifi.h). The top CMakeLists.txt builds it.
+# pokemon-gen3-3ds-link.bin (include/gen3_link.h): the programs for Luma3DS and for open_agb_firm in one file. The top
+# CMakeLists.txt builds it.
 cmake_minimum_required(VERSION 3.20)
-project(pokemon_modern_wifi_gba C ASM)
+project(pokemon_gen3_3ds_link_programs C ASM)
 
-set(NAME pokemon-modern-wifi-gba)
-set(OUT_DIR "${CMAKE_BINARY_DIR}" CACHE PATH "Where the binary goes")
+set(NAME luma) # The program for Luma3DS, see include/gba_wifi.h
+set(OUT_DIR "${CMAKE_BINARY_DIR}" CACHE PATH "Where the file goes")
 get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(GBA "${CMAKE_CURRENT_SOURCE_DIR}")
 string(REPLACE objcopy readelf READELF "${CMAKE_OBJCOPY}")
@@ -42,7 +43,7 @@ add_executable(wifi ${WIFI})
 add_binary(wifi "${ARM11};-mno-unaligned-access;-fPIE;-fvisibility=hidden" "${GBA}/wifi/linker.ld")
 target_include_directories(wifi PRIVATE "${GBA}/include" "${ROOT}/include")
 target_compile_options(wifi PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2>)
-target_compile_definitions(wifi PRIVATE __ARM11__ $<$<COMPILE_LANGUAGE:C>:NDEBUG HOST_NAME="Nintendo 3DS">)
+target_compile_definitions(wifi PRIVATE $<$<COMPILE_LANGUAGE:C>:NDEBUG HOST_NAME="Nintendo 3DS">)
 target_link_options(wifi PRIVATE -pie -Wl,--gc-sections,--no-dynamic-linker,-z,notext)
 target_link_libraries(wifi PRIVATE c gcc) # Only memcpy() and similar from newlib. No startup code and no system.
 add_custom_command(OUTPUT wifi.bin
@@ -63,22 +64,31 @@ set_source_files_properties("${GBA}/source/wifi.s" PROPERTIES OBJECT_DEPENDS "${
 	COMPILE_DEFINITIONS "WIFI_BIN=\"${CMAKE_CURRENT_BINARY_DIR}/wifi.bin\"")
 target_link_options(${NAME} PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments)
 target_link_libraries(${NAME} PRIVATE gcc)
-add_custom_command(TARGET ${NAME} POST_BUILD
-	COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
-	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${NAME}> "${OUT_DIR}/${NAME}.bin")
+add_custom_command(OUTPUT ${NAME}.bin
+	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${NAME}> ${NAME}.bin
+	DEPENDS ${NAME})
 
 # The same for open_agb_firm (include/gba_wifi_oaf.h): One program that works at any address.
-set(OAF ${NAME}-oaf)
+set(OAF oaf)
 set(FILES game_link.c gen3_patch.c gen3_rfu.c gen3_tunnel.c)
 list(TRANSFORM FILES PREPEND "${GBA}/source/")
 add_executable(${OAF} "${GBA}/oaf/main.c" ${FILES} ${WIFI} gen3_client.h)
 add_binary(${OAF} "${ARM11};-mno-unaligned-access;-fPIE;-fvisibility=hidden" "${GBA}/oaf/linker.ld")
 target_include_directories(${OAF} PRIVATE "${GBA}/oaf/include" "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(${OAF} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-tree-loop-distribute-patterns>)
-target_compile_definitions(${OAF} PRIVATE __ARM11__ GWO $<$<COMPILE_LANGUAGE:C>:NDEBUG HOST_NAME="Nintendo 3DS" WIRELESS_LOG=$<BOOL:${WIRELESS_LOG}>>)
+target_compile_definitions(${OAF} PRIVATE GWO $<$<COMPILE_LANGUAGE:C>:NDEBUG HOST_NAME="Nintendo 3DS" WIRELESS_LOG=$<BOOL:${WIRELESS_LOG}>>)
 target_link_options(${OAF} PRIVATE -pie -Wl,--gc-sections,--no-dynamic-linker,-z,notext)
 target_link_libraries(${OAF} PRIVATE c gcc)
-add_custom_command(TARGET ${OAF} POST_BUILD
+add_custom_command(OUTPUT ${OAF}.bin
 	COMMAND ${CMAKE_COMMAND} "-DREADELF=${READELF}" "-DELF=$<TARGET_FILE:${OAF}>" -DCODE_END=__code_end__ -P "${GBA}/check_wifi.cmake"
+	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${OAF}> ${OAF}.bin
+	DEPENDS ${OAF} "${GBA}/check_wifi.cmake")
+
+# Both in one file, so that there is only one to copy to the SD card.
+add_executable(link "${GBA}/link.s")
+add_binary(link "-march=armv5t" "${GBA}/link.ld")
+set_source_files_properties("${GBA}/link.s" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${NAME}.bin;${CMAKE_CURRENT_BINARY_DIR}/${OAF}.bin"
+	COMPILE_DEFINITIONS "LUMA_BIN=\"${CMAKE_CURRENT_BINARY_DIR}/${NAME}.bin\";OAF_BIN=\"${CMAKE_CURRENT_BINARY_DIR}/${OAF}.bin\"")
+add_custom_command(TARGET link POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
-	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${OAF}> "${OUT_DIR}/${OAF}.bin")
+	COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:link> "${OUT_DIR}/pokemon-gen3-3ds-link.bin")

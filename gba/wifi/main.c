@@ -2,7 +2,7 @@
 /*
     The Wi-Fi code for GBA games. gba/source/main.c starts it.
 
-    Like the ARM7 version this has its own stack and gets a bit of time regularly. So it doesn't matter if the host has
+    This has its own stack and gets a bit of time regularly. So it doesn't matter if the host has
     threads. The host also provides the clock.
 */
 
@@ -75,7 +75,7 @@ void coWait(void)
 
 void coBlock(const bool block)
 {
-	(void)block; // Only the ARM7 needs this.
+	(void)block; // Not needed here.
 }
 
 void TIMER_sleepMs(const u32 ms)

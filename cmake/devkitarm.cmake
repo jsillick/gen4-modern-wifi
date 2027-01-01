@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# devkitARM for the ARM7 core. Set DEVKITARM if it isn't in /opt/devkitpro/devkitARM.
+# devkitARM for the programs. Set DEVKITARM if it isn't in /opt/devkitpro/devkitARM.
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
 if(DEFINED ENV{DEVKITARM})

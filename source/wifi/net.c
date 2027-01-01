@@ -43,9 +43,7 @@
 #define LINK_IDLE_MS        (5000u)  // Without packets for us.
 #define LINK_RETRY_MS       (1000u)
 #define LINK_TRIES          (5u)
-#ifdef __ARM11__
 #define CONSOLE_MS          (3000u)  // Without packets from the other console.
-#endif
 #define MIN_LEASE_SECONDS   (60u)
 #define MAX_LEASE_SECONDS   (86400u) // We just renew more often with longer ones.
 
@@ -144,12 +142,10 @@ static struct
 	u32 linkTimer;  // Ms until the next question.
 	u32 linkTries;
 
-#ifdef __ARM11__
 	// Another console, see netSendPeer().
 	u32 consoleTimer; // Ms until we forget it.
 	u8 consoleMac[6];
 	u8 consoleIp[4];
-#endif
 } g_net;
 
 #define PEER_BROADCAST (0x47334C47u)
@@ -280,7 +276,6 @@ static void sendDhcp(const u8 type)
 	sendIp(g_broadcastMac, addresses.src, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
 }
 
-#ifdef __ARM11__
 void netSendPeer(const void *const data, const u32 size)
 {
 	static u8 packet[sizeof(Ip) + sizeof(Udp) + NET_MAX_PEER_DATA] __attribute__((aligned(4)));
@@ -298,7 +293,6 @@ void netSendPeer(const void *const data, const u32 size)
 	if(g_net.consoleTimer != 0 && !broadcast) sendIp(g_net.consoleMac, g_net.ip, g_net.consoleIp, IP_PROTO_UDP, packet, udpSize);
 	else                        sendIp(g_broadcastMac, g_net.ip, g_broadcastIp, IP_PROTO_UDP, packet, udpSize);
 }
-#endif
 
 static void startDiscover(void)
 {
@@ -448,14 +442,9 @@ static void handleUdp(const u8 srcMac[6], const Ip *const ip, const u8 *const da
 
 	// Most packets are broadcasts for others. Don't waste time on them.
 	const u16 port = getBe16(udp->dstPort);
-#ifdef __ARM11__
 	const bool peer = port == NET_PEER_PORT && netGetIp() != NULL && (forUs || memcmp(ip->dst, g_broadcastIp, 4) == 0) &&
 	                  memcmp(ip->src, g_net.ip, 4) != 0; // Broadcasts also come back to us.
 	if(port != DHCP_CLIENT_PORT && !forUs && !peer) return;
-#else
-	(void)srcMac;
-	if(port != DHCP_CLIENT_PORT && !forUs) return;
-#endif
 	if(getBe16(udp->checksum) != 0 && finishSum(sumBytes(udpPseudoSum(ip, udpSize), data, udpSize)) != 0) return;
 
 	// We don't have an address yet while using DHCP so it's handled separately.
@@ -463,7 +452,6 @@ static void handleUdp(const u8 srcMac[6], const Ip *const ip, const u8 *const da
 	{
 		if(getBe16(udp->srcPort) == DHCP_SERVER_PORT) handleDhcp(data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
-#ifdef __ARM11__
 	else if(peer)
 	{
 		g_net.consoleTimer = CONSOLE_MS;
@@ -471,7 +459,6 @@ static void handleUdp(const u8 srcMac[6], const Ip *const ip, const u8 *const da
 		memcpy(g_net.consoleIp, ip->src, 4);
 		g_net.udp(port, data + sizeof(Udp), udpSize - sizeof(Udp));
 	}
-#endif
 	else if(forUs)
 	{
 		linkAlive();
@@ -504,9 +491,7 @@ void netHandle(const u8 src[6], const u16 type, const u8 *const data, const u32 
 
 void netTick(const u32 ms)
 {
-#ifdef __ARM11__
 	g_net.consoleTimer = (g_net.consoleTimer > ms ? g_net.consoleTimer - ms : 0);
-#endif
 	if(g_net.state >= STATE_BOUND)
 	{
 		if(g_net.leaseLeft <= ms)
