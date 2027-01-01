@@ -41,7 +41,8 @@ cmake -B build && cmake --build build && ctest --test-dir build --output-on-fail
 
 Copy `build/bin/pokemon-modern-wifi-3ds.bin` and `build/bin/pokemon-modern-wifi-dsi.bin` to `sd:/_nds/`. Each runs at a fixed
 address, which is why there is one file per console (see `CMakeLists.txt`). For GBA games on the 3DS copy
-`build/bin/pokemon-modern-wifi-gba.bin`, too.
+`build/bin/pokemon-modern-wifi-gba.bin`, too. open_agb_firm needs `build/bin/pokemon-modern-wifi-gba-oaf.bin` instead, in the same
+folder.
 
 Then turn on Modern Wi-Fi in Rosalina's menu (3DS) or in TWiLight Menu++'s settings (3DS and DSi). Both keep the
 options in `sd:/_nds/wifi_options.ini`, and without that file it stays off.
@@ -55,14 +56,18 @@ core when the option is on (`include/ds_wifi_module.h`).
 `include/` has what the loaders need: `ds_wifi.h` (the binary's header and the shared state), `ds_wifi_twl.h` (how
 Luma3DS adds it to the 3DS's DS launcher), `ds_wifi_wl.h` (nds-bootstrap's patch of the game's wireless) and
 `ds_wifi_options.h` (the options file, which the menus write and the loaders read), `ds_wifi_module.h` (the option
-files) and `gba_wifi.h` (how Luma3DS adds the program for GBA games to the 3DS's GBA mode). Loaders keep a copy of these
-headers. `DSL_MAGIC` (GBA: `GBW_MAGIC`) doubles as the interface version: a loader ignores a binary with another one, so mismatched
+files), `gba_wifi.h` (how Luma3DS adds the program for GBA games to the 3DS's GBA mode) and `gba_wifi_oaf.h` (the same for
+open_agb_firm). Loaders keep a copy of these
+headers. `DSL_MAGIC` (GBA: `GBW_MAGIC` and `GWO_MAGIC`) doubles as the interface version: a loader ignores a binary with another one, so mismatched
 versions mean no modern Wi-Fi, not a crash.
 
 ## Tests
 
 Some optional tests need files that are not part of this repository (game code or the 3DS's DS launcher), see
 `tests/CMakeLists.txt`. Never commit those.
+
+The tests of the Gen 3 code in [open_agb_firm](https://github.com/jsillick/open_agb_firm) are also here, in `tests/oaf`. They need
+`-DOAF_DIR=<path>` with a checkout of it and its submodules, and are skipped without it.
 
 `tests/emulator/check.py` runs the core in a DS emulator, also with your own games. It's separate from the tests above, see
 [its README](tests/emulator/README.md).

@@ -3,7 +3,18 @@
 
     .section .header, "ax"
 header:
+#ifdef GWO
+@ For open_agb_firm: GwoHeader, see include/gba_wifi_oaf.h
+    .ascii "GWO1"
+    .word __bss_start__ - header
+    .word __mem_end__ - header
+    .word __code_end__ - header
+    .word _start - header
+#define START_FUNC gwoStart
+#else
     b _start
+#define START_FUNC startC
+#endif
 
 @ Address of a symbol relative to the current code, so it needs no relocation.
 .macro getAddr reg, sym
@@ -51,7 +62,7 @@ clearLoop:
     strlo r3, [r1], #4
     blo clearLoop
 
-    bl startC
+    bl START_FUNC
     pop {r4, pc}
 
     .data

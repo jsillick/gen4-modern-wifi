@@ -57,6 +57,11 @@ foreach(name gba_host_test gba_tunnel_test gba_rfu_test)
 	target_include_directories(${name} PRIVATE "${ROOT}/gba/include")
 endforeach()
 
+# The program for open_agb_firm: the buttons, and the space behind the game.
+add_test_program(gba_oaf_test gba_oaf_test.c "${ROOT}/gba/source/game_link.c" "${ROOT}/gba/source/gen3_tunnel.c" "${ROOT}/gba/source/gen3_rfu.c")
+target_compile_definitions(gba_oaf_test PRIVATE __ARM11__)
+target_include_directories(gba_oaf_test PRIVATE gba_oaf "${ROOT}/gba/include" "${ROOT}/include")
+
 # When it connects again and what it does without settings.
 extract(arm7_main.inc "${ROOT}/source/arm7/main.c" --all --replace 0x04000006 "(IO_MAP + 0x04000006)"
 	--replace 0x04000208 "(IO_MAP + 0x04000208)")
@@ -96,6 +101,7 @@ foreach(name sim sim_arm11 gba_tunnel_test gba_rfu_test host_test game_wm_test g
 	sanitize(${name} -fsanitize=address,undefined)
 endforeach()
 sanitize(arm7_test -fsanitize=undefined)
+sanitize(gba_oaf_test -fsanitize=address,undefined)
 sanitize(gba_host_test -fsanitize=undefined)
 
 add_test(NAME wifi_arm7 COMMAND sim)
@@ -116,6 +122,7 @@ endforeach()
 add_test(NAME gba_host COMMAND gba_host_test)
 add_test(NAME gba_host_no_networks COMMAND gba_host_test config)
 add_test(NAME gba_host_no_firmware COMMAND gba_host_test fw)
+add_test(NAME gba_oaf COMMAND gba_oaf_test)
 add_test(NAME gba_tunnel COMMAND gba_tunnel_test)
 add_test(NAME gba_rfu COMMAND gba_rfu_test)
 add_test(NAME reconnect_arm7 COMMAND arm7_test)
@@ -135,7 +142,9 @@ add_test(NAME header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/h
 	"${CORE_BIN_DIR}/pokemon-modern-wifi-3ds.bin" "${ROOT}/include")
 add_test(NAME gba_header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/gba_header_test.py"
 	"${CORE_BIN_DIR}/pokemon-modern-wifi-gba.bin" "${ROOT}/include")
-set_property(TEST header gba_header PROPERTY SKIP_RETURN_CODE 77)
+add_test(NAME gba_oaf_header COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/gba_oaf_header_test.py"
+	"${CORE_BIN_DIR}/pokemon-modern-wifi-gba-oaf.bin" "${ROOT}/include")
+set_property(TEST header gba_header gba_oaf_header PROPERTY SKIP_RETURN_CODE 77)
 
 get_property(names DIRECTORY PROPERTY TESTS)
 set_property(TEST ${names} PROPERTY TIMEOUT 60)
@@ -187,6 +196,39 @@ if(LUMA_DIR)
 	add_test(NAME gba_patch COMMAND agb_patch_test "${CORE_BIN_DIR}/pokemon-modern-wifi-gba.bin")
 	set_property(TEST gba_patch PROPERTY SKIP_RETURN_CODE 77)
 	set_property(TEST gba_firmware gba_settings gba_patch PROPERTY TIMEOUT 60)
+endif()
+
+# The parts of open_agb_firm for the same: Reading the firmware from a made up eMMC and the networks. Only with
+# -DOAF_DIR=<open_agb_firm with its submodules>.
+set(OAF_DIR "" CACHE PATH "open_agb_firm (jsillick/open_agb_firm)")
+if(OAF_DIR)
+	get_filename_component(OAF "${OAF_DIR}" ABSOLUTE)
+	set(LIBN3DS "${OAF}/libraries/libn3ds")
+	# FatFs makes the disks for the tests of open_agb_firm's reader.
+	add_library(oaf_fatfs STATIC "${LIBN3DS}/libraries/fatfs/source/ff.c" "${LIBN3DS}/libraries/fatfs/source/ffunicode.c"
+		"${LIBN3DS}/source/arm9/fatfs/ffsystem.c")
+	foreach(name fat firmware networks)
+		add_executable(oaf_${name}_test oaf/${name}_test.c)
+		target_link_libraries(oaf_${name}_test PRIVATE oaf_fatfs)
+		add_test(NAME oaf_${name} COMMAND oaf_${name}_test)
+		set_property(TEST oaf_${name} PROPERTY TIMEOUT 60)
+	endforeach()
+	foreach(name oaf_fatfs oaf_fat_test oaf_firmware_test oaf_networks_test)
+		set_target_properties(${name} PROPERTIES C_STANDARD 23)
+		# oaf/include has simple versions of some headers for the hardware.
+		target_include_directories(${name} PRIVATE oaf/include "${OAF}/include" "${OAF}/source" "${LIBN3DS}/include"
+			"${LIBN3DS}/source" "${LIBN3DS}/libraries" "${LIBN3DS}/libraries/fatfs/source")
+		target_compile_definitions(${name} PRIVATE __ARM9__)
+		target_compile_options(${name} PRIVATE -g -O1 -UNDEBUG -Wno-deprecated-declarations -fsanitize=address,undefined
+			-fno-sanitize-recover=all)
+		target_link_options(${name} PRIVATE -fsanitize=address,undefined)
+	endforeach()
+	# Both repositories have a copy of these.
+	foreach(h ds_wifi.h gba_wifi_oaf.h)
+		add_test(NAME oaf_same_${h} COMMAND ${CMAKE_COMMAND} -E compare_files "${ROOT}/include/${h}" "${OAF}/include/${h}")
+	endforeach()
+else()
+	message(STATUS "Skipping the tests of open_agb_firm, they need -DOAF_DIR=<open_agb_firm>")
 endif()
 
 # The options file that the menus write and the loaders read.
