@@ -26,6 +26,14 @@
 #define G3_LINK       (0x200u)
 #define G3_ENTER      (0x2C3u)
 #define G3_ENTERED    (0x23Cu)
+#define G3_ENTER_RFU  (0x2A5u) // Instead of G3_ENTER, for the Wireless Adapter.
+// The same, but only asks if there is an event (see RFU_CMD_EVENT). The answer is one of the other 2 and nothing follows.
+// The game does this about once per ms while its interrupts have to wait, so it must be short.
+#define G3_ENTER_EVENT (0x299u)
+#define G3_EVENT_NONE  (0x25Au)
+#define G3_EVENT_READY (0x2DBu)
+
+#define PEER_LOG_MAGIC (0x474C3347u) // "G3LG". Packets for the network that start with it are broadcasts.
 
 #define G3_WORDS      (8u)
 #define G3_PLAYERS    (2u)
@@ -73,4 +81,32 @@ static inline uint8_t g3Sum(const void *const data, const uint32_t size)
 	uint32_t sum = G3_SUM_START;
 	for(uint32_t i = 0; i < size; i++) sum += ((const uint8_t*)data)[i];
 	return (uint8_t)sum;
+}
+
+// Wireless Adapter (gen3_rfu.h). The size depends on the content:
+//   Request: command, number, words, 4 bytes per word, sum
+//   Reply:   result, words, 4 bytes per word, sum
+// The number is different for each request. The same one again returns the same reply. The sum is like g3Sum().
+#define RFU_MAX_WORDS        (28u)
+#define RFU_REQUEST_SIZE(w)  (4u + (w) * 4u)
+#define RFU_REPLY_SIZE(w)    (3u + (w) * 4u)
+
+enum // Commands that the real one doesn't have.
+{
+	RFU_CMD_EVENT = 1, // Has something happened while the game waits? The result is the command of the adapter or 0.
+	RFU_CMD_HELLO = 2, // Is there an adapter? Refused if not. Resets it.
+	RFU_CMD_ERROR = 3, // The game is about to show a communication error. 2 words: its reason and state, 2 parameters.
+	RFU_CMD_DEBUG = 4  // The last one failed at first. 2 words, see RfuDebug in client.c.
+};
+
+enum // Results of all others.
+{
+	RFU_OK      = 0,
+	RFU_REFUSED = 1
+};
+
+// After these commands the game waits for one from the adapter.
+static inline bool rfuIsWait(const uint32_t command)
+{
+	return command == 0x25 || command == 0x27 || command == 0x35 || command == 0x37;
 }

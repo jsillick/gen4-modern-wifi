@@ -9,7 +9,7 @@
 #define GBA_ERR_NO_CONFIG    (100u)
 #define GBA_ERR_NO_FIRMWARE  (101u)
 
-#define GBA_MAX_PEER_PACKET  (512u)
+#define GBA_MAX_PEER_PACKET  (768u)
 
 typedef struct
 {

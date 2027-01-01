@@ -50,12 +50,14 @@ add_custom_command(OUTPUT wifi.bin
 	DEPENDS wifi "${GBA}/check_wifi.cmake")
 
 # What runs in AgbBg. It contains both.
-set(FILES main.c game_link.c gen3_patch.c gen3_tunnel.c message.c libc.c start.s svc.s wifi.s)
+set(FILES main.c game_link.c gen3_patch.c gen3_rfu.c gen3_tunnel.c message.c libc.c start.s svc.s wifi.s)
 list(TRANSFORM FILES PREPEND "${GBA}/source/")
 add_executable(${NAME} ${FILES} gen3_client.h)
 add_binary(${NAME} "${ARM11};-mno-unaligned-access" "${GBA}/linker.ld")
 target_include_directories(${NAME} PRIVATE "${GBA}/include" "${ROOT}/include" "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_options(${NAME} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-tree-loop-distribute-patterns>)
+option(WIRELESS_LOG "Show and broadcast what the games do with the Wireless Adapter" OFF)
+target_compile_definitions(${NAME} PRIVATE $<$<COMPILE_LANGUAGE:C>:WIRELESS_LOG=$<BOOL:${WIRELESS_LOG}>>)
 set_source_files_properties("${GBA}/source/wifi.s" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/wifi.bin"
 	COMPILE_DEFINITIONS "WIFI_BIN=\"${CMAKE_CURRENT_BINARY_DIR}/wifi.bin\"")
 target_link_options(${NAME} PRIVATE -Wl,--gc-sections -Wl,--no-warn-rwx-segments)

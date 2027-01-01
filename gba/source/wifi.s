@@ -5,3 +5,5 @@
 .global g_wifiCode
 g_wifiCode:
     .incbin WIFI_BIN
+.global g_wifiCodeEnd
+g_wifiCodeEnd:

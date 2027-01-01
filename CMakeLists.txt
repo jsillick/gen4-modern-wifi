@@ -47,10 +47,11 @@ add_module(pokemon-modern-wifi-input-3ds 0x0DFAC000 input/input.c)
 add_module(pokemon-modern-wifi-input-dsi 0x0CF78000 input/input.c)
 
 # For GBA games on the 3DS. Luma3DS adds it to AgbBg, see include/gba_wifi.h.
+option(POKEMON_WIFI_GBA_LOG "GBA games: Show and broadcast what they do with the Wireless Adapter, see gba/README.md" OFF)
 ExternalProject_Add(pokemon-modern-wifi-gba
 	SOURCE_DIR "${CMAKE_SOURCE_DIR}/gba"
 	BINARY_DIR "${CMAKE_BINARY_DIR}/pokemon-modern-wifi-gba"
-	CMAKE_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/devkitarm.cmake" "-DOUT_DIR=${CORE_BIN_DIR}"
+	CMAKE_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_SOURCE_DIR}/cmake/devkitarm.cmake" "-DOUT_DIR=${CORE_BIN_DIR}" "-DWIRELESS_LOG=${POKEMON_WIFI_GBA_LOG}"
 	INSTALL_COMMAND ""
 	BUILD_ALWAYS ON)
 

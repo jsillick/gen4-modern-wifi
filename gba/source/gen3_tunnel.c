@@ -10,6 +10,7 @@
 #define IDLE_MS       (100u)   // Otherwise, if the link is open or was open recently.
 #define SEEN_MS       (2000u)  // How long a waiting player stays visible.
 #define LOST_MS       (10000u)
+#define CABLE_MS      (1000u)  // Between two G3CablePackets.
 #define GONE_MS       (3000u)  // Time for the game to close the link after the other one did.
 #define FLUSH_MS      (2000u)  // Time to deliver the last commands before the link can be opened again.
 
@@ -160,19 +161,46 @@ void g3Game(G3Tunnel *t, const G3Request *request, G3Reply *reply)
     }
 }
 
+#define STUCK_POLLS (500u)
+
+// Between two exchanges KEYCNT is 0, but we can miss that: AgbBg writes the button registers once per frame, and then
+// the game thinks that we have seen it. So this finds a new exchange without it.
+static bool isNewStart(G3Tunnel *t, uint32_t in)
+{
+    t->same = (in == t->last ? t->same + 1 : 0);
+    t->last = in;
+    if(in != G3_ENTER && in != G3_ENTER_RFU && in != G3_ENTER_EVENT) return false;
+    if(t->isEvent) return in != G3_ENTER_EVENT;
+    if(t->isRfu ? rfuIsDone(&t->rfu, t->pos) : t->pos >= sizeof(G3Request) + sizeof(G3Reply)) return true;
+
+    // These are also valid bytes. But a byte always flips the strobe, so it can't look like this for long.
+    return t->pos != 0 && ((in ^ t->out) & G3_STROBE) == 0 && in != t->lastByte && t->same == STUCK_POLLS;
+}
+
 bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
 {
     const uint32_t in = keycnt & G3_MASK;
     if((in & G3_LINK) == 0)
     {
+        if(t->linked && t->isRfu) rfuEnd(&t->rfu, t->pos);
         t->linked = false;
         return false;
     }
 
+    if(t->linked && isNewStart(t, in))
+    {
+        rfuNote(&t->rfu, t->rfu.now, RFU_LOG_MISSED, t->pos);
+        t->linked = false;
+    }
+
     if(!t->linked)
     {
-        if(in != G3_ENTER) return false;
+        if(in != G3_ENTER && in != G3_ENTER_RFU && in != G3_ENTER_EVENT) return false;
         t->linked = true;
+        t->isRfu   = (in == G3_ENTER_RFU);
+        t->isEvent = (in == G3_ENTER_EVENT);
+        t->last = in;
+        t->same = 0;
         t->pos = 0;
         t->out = G3_ENTERED;
     }
@@ -180,7 +208,9 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
     {
         uint32_t data = 0;
         const uint32_t pos = t->pos++;
-        if(pos < sizeof(G3Request))
+        t->lastByte = in;
+        if(t->isRfu) data = rfuByte(&t->rfu, pos, in & 0xFF);
+        else if(pos < sizeof(G3Request))
         {
             // Compare instead of writing directly to know if this is the same request again.
             uint8_t *buf = t->incoming;
@@ -203,6 +233,9 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
         t->out = G3_LINK | (in & G3_STROBE) | data;
     }
 
+    // Always the current answer, because we can miss that it's a new question.
+    if(t->isEvent) t->out = (rfuHasEvent(&t->rfu) ? G3_EVENT_READY : G3_EVENT_NONE);
+
     *pressed = t->out;
     return true;
 }
@@ -210,6 +243,12 @@ bool g3Step(G3Tunnel *t, uint32_t keycnt, uint32_t *pressed)
 uint32_t g3Send(G3Tunnel *t, uint32_t now, G3Packet *p)
 {
     t->now = now;
+    if(t->cableOnly && now - t->cableTime >= CABLE_MS)
+    {
+        t->cableTime = now;
+        *(G3CablePacket *)p = (G3CablePacket){G3_CABLE_MAGIC, t->console};
+        return sizeof(G3CablePacket);
+    }
     const bool active = t->state != G3_ST_CLOSED || now - t->closeTime < FLUSH_MS;
     if(!active && !t->send) return 0;
 
@@ -235,6 +274,7 @@ uint32_t g3Send(G3Tunnel *t, uint32_t now, G3Packet *p)
 void g3Receive(G3Tunnel *t, uint32_t now, const G3Packet *p, uint32_t size)
 {
     t->now = now;
+    if(size == sizeof(G3CablePacket) && p->magic == G3_CABLE_MAGIC && p->console != t->console) rfuCableSeen(&t->rfu, now);
     if(size < G3_PACKET_HEADER || p->magic != G3_PACKET_MAGIC || p->console == t->console ||
        p->count > G3_MAX_SEND || size != G3_PACKET_HEADER + p->count * sizeof(p->cmd[0])) return;
 

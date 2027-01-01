@@ -22,3 +22,6 @@ void linkReceivePacket(const void *packet, u32 size);
 // Changes the game if it's a known one. Must be called after it was loaded and before it starts.
 void linkPatchGame(void);
 bool linkIsPatched(void);
+
+// If the game shows a communication error of the Wireless Adapter: Shows its reason and what happened before. Only with WIRELESS_LOG.
+void linkShowError(void);

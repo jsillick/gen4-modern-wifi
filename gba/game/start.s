@@ -8,4 +8,8 @@ g_header:
 	.word __size__
 	.word linkMain1
 	.word getMultiplayerId
-	.space 20
+	.word rfuCheckId
+	.word rfuStartCommand
+	.word rfuTimer
+	.word rfuSetError
+	.space 44

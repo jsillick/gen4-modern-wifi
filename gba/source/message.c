@@ -45,10 +45,10 @@ typedef struct
 
 static vu32 framesLeft = 0;
 
-static void drawText(const char *text, u32 y, u32 scale)
+static void drawText(const char *text, u32 maxLength, u32 y, u32 scale)
 {
     u32 length = 0;
-    while(text[length] != '\0' && (length + 1) * 8 * scale <= SCREEN_WIDTH) length++;
+    while(length < maxLength && text[length] != '\0' && (length + 1) * 8 * scale <= SCREEN_WIDTH) length++;
 
     u32 x = (SCREEN_WIDTH - length * 8 * scale) / 2;
     for(u32 i = 0; i < length; i++)
@@ -65,17 +65,33 @@ static void drawText(const char *text, u32 y, u32 scale)
     }
 }
 
-void messageShow(const char *title, const char *text)
+static void begin(void)
 {
     framesLeft = 0;
-
     u32 *fb = (u32*)FRAMEBUFFER;
     for(u32 i = 0; i < FB_SIZE / 4; i++) fb[i] = 0;
-    drawText(title, 96, 2);
-    drawText(text, 128, 2);
+}
 
+static void end(u32 frames)
+{
     // Without this the screen would show old data.
-    if(svcStoreProcessDataCache(CUR_PROCESS_HANDLE, FRAMEBUFFER, FB_SIZE) == 0) framesLeft = MESSAGE_FRAMES;
+    if(svcStoreProcessDataCache(CUR_PROCESS_HANDLE, FRAMEBUFFER, FB_SIZE) == 0) framesLeft = frames;
+}
+
+void messageShow(const char *title, const char *text)
+{
+    begin();
+    drawText(title, SCREEN_WIDTH, 96, 2);
+    drawText(text, SCREEN_WIDTH, 128, 2);
+    end(MESSAGE_FRAMES);
+}
+
+void messageShowLines(const char *title, const char *lines, u32 lineSize, u32 count)
+{
+    begin();
+    drawText(title, SCREEN_WIDTH, 8, 2);
+    for(u32 i = 0; i < count; i++) drawText(&lines[i * lineSize], lineSize, 40 + i * 10, 1);
+    end(12 * MESSAGE_FRAMES);
 }
 
 // Called by AgbBg for each screen and frame.

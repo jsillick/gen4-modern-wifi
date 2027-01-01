@@ -3,6 +3,7 @@
 #pragma once
 
 #include "gen3_proto.h"
+#include "gen3_rfu.h"
 
 #define G3_QUEUE         (256u) // Commands per player. Must be a power of 2.
 #define G3_MAX_SEND      (16u)  // Per packet.
@@ -25,6 +26,15 @@ typedef struct
 } G3Packet;
 #define G3_PACKET_HEADER (32u)
 
+// Ruby and Sapphire broadcast this all the time. The other games use the Wireless Adapter instead of the cable if there is
+// one, so it must look like it's not connected if the other console has one of these games. See rfuCableSeen().
+#define G3_CABLE_MAGIC   (0x53523347u) // "G3RS"
+typedef struct
+{
+	uint32_t magic;
+	uint32_t console;
+} G3CablePacket;
+
 enum { G3_ST_CLOSED = 0, G3_ST_OPEN, G3_ST_CONNECTED };
 
 typedef struct
@@ -46,15 +56,24 @@ typedef struct
 	uint32_t goneTime;
 	uint16_t queue[2][G3_QUEUE][G3_WORDS]; // Ours, theirs.
 
+	bool cableOnly;        // The game doesn't support the Wireless Adapter. Set this after g3Init().
+	uint32_t cableTime;    // When we have sent the last G3CablePacket.
+
 	bool send;             // There is something new for the other console.
 	uint32_t sendTime;
 
 	// Mailbox.
 	uint32_t pos, out;
 	bool linked;
+	bool isRfu;            // This exchange is for the Wireless Adapter.
+	bool isEvent;          // Only the question for an event.
+	uint32_t lastByte;     // KEYCNT of the last byte.
+	uint32_t last, same;   // KEYCNT and how often it was the same.
 	uint8_t incoming[sizeof(G3Request)];
 	G3Request request;
 	G3Reply reply;
+
+	G3Rfu rfu;             // Works independently, only the mailbox is the same.
 } G3Tunnel;
 
 void g3Init(G3Tunnel *t, uint32_t random1, uint32_t random2);
