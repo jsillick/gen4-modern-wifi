@@ -18,8 +18,12 @@
 
 // ---- What the code needs from Luma ----
 static u8 fileData[0x80000]; static u32 fileSize, filePos; static int opened; static bool noFile, readFails;
+static const char *address = NULL; static bool isAddress; // wifi_address.txt
 FRESULT f_open(FIL *fp, const TCHAR *path, BYTE mode)
 {
+	assert(opened == 0); // One after the other.
+	isAddress = strcmp(path, "sdmc:/_nds/wifi_address.txt") == 0;
+	if(isAddress) { assert(mode == FA_READ); if(address == NULL) return FR_NO_FILE; opened++; return FR_OK; }
 	assert(strcmp(path, "sdmc:/_nds/pokemon-gen3-3ds-link.bin") == 0 && mode == FA_READ);
 	if(noFile) return FR_NO_FILE;
 	fp->obj.objsize = fileSize; filePos = 0; opened++; return FR_OK;
@@ -28,6 +32,7 @@ FRESULT f_close(FIL *fp) { (void)fp; opened--; return FR_OK; }
 FRESULT f_lseek(FIL *fp, FSIZE_t pos) { (void)fp; filePos = pos; return FR_OK; }
 FRESULT f_read(FIL *fp, void *buf, UINT size, UINT *read)
 {
+	if(isAddress) { *read = (strlen(address) < size ? strlen(address) : size); memcpy(buf, address, *read); return FR_OK; }
 	(void)fp; if(readFails && size > 100) return FR_DISK_ERR;
 	*read = (size > fileSize - filePos ? fileSize - filePos : size); memcpy(buf, fileData + filePos, *read); filePos += *read; return FR_OK;
 }
@@ -103,6 +108,7 @@ int main(int argc, char **argv)
 	for(u32 i = 0; i < 3; i++)
 	{
 		firmwareSize = (const u32[]){0x8000, 0x7FFD, 0}[i];
+		address = (const char*[]){NULL, "192.168.1.50\r\n", "garbage"}[i];
 		makeAgbBg();
 		const u32 size = add(MAX_SIZE), codeSize = size - CODE_OFFS;
 		assert(size != 0 && codeSize % 0x200 == 0 && size <= MAX_SIZE);
@@ -112,6 +118,7 @@ int main(int argc, char **argv)
 		assert(memcmp(code + 0x30000 + sizeof(*h), program + sizeof(*h), size0 - sizeof(*h)) == 0);
 		const GbwData *const d = (GbwData*)(code + 0x30000 + size0);
 		assert(d->random[0] != d->random[1] && d->networks[0].ssidSize == 4 && d->firmwareSize == firmwareSize);
+		assert(memcmp(d->wantedIp, (i == 1 ? "\xC0\xA8\x01\x32" : "\0\0\0\0"), 4) == 0);
 		for(u32 j = 0; j < firmwareSize; j++) assert(d->firmware[j] == 0x5A);
 		for(const u8 *p = d->firmware + firmwareSize; p < image + size; p++) assert(*p == 0);
 		assert(h->endAddr % 4 == 0 && h->endAddr <= oldEnd && h->endAddr - h->dataAddr >= sizeof(GbwData) + firmwareSize && h->endAddr - h->runAddr <= codeSize - 0x30000);

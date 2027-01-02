@@ -14,7 +14,7 @@ assert load % 32 == 0 and run % 32 == 0
 assert struct.unpack_from('<8I', data, 36) == (0,) * 8, 'the loader fills this in'
 assert len(data) == gbw - run and len(data) % 32 == 0, 'the file must end where the data of the loader begins'
 network = 32 + 32 + 4 # DswNetwork
-assert end - gbw >= 64 + 3 * network + 4 + want['GBW_MAX_FIRMWARE_SIZE'], 'not enough space'
+assert end - gbw >= 64 + 3 * network + 8 + want['GBW_MAX_FIRMWARE_SIZE'], 'not enough space'
 for hook in hooks:
     assert hook & 1 and 0x44 <= hook - run < len(data), 'wrong hook'
-print('GBA header OK,', end - gbw - 64 - 3 * network - 4 - want['GBW_MAX_FIRMWARE_SIZE'], 'bytes left')
+print('GBA header OK,', end - gbw - 64 - 3 * network - 8 - want['GBW_MAX_FIRMWARE_SIZE'], 'bytes left')

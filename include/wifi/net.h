@@ -21,6 +21,9 @@ typedef void (*NetSendFunc)(const u8 dst[6], const u16 type, const void *const d
 typedef void (*NetUdpFunc)(const u16 port, const u8 *const data, const u32 size);
 
 
+// The address to ask the server for. 0.0.0.0: Let it choose. It can still give us another one.
+extern u8 g_netWantedIp[4];
+
 // The seed should be random.
 void netInit(const u8 mac[6], const u32 seed, const NetSendFunc send, const NetUdpFunc udp);
 

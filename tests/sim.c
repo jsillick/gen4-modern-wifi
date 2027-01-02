@@ -298,7 +298,9 @@ static void fromHost(const u8 *f)
 		// Discover, request and renewal must look like the ones of the 3DS system.
 		const u8 *o = p + 28 + 240, *cid = NULL, *name = NULL, *params = NULL, *req = NULL;
 		for(; *o != 255; o += 2 + o[1]) { if(*o == 61) cid = o; if(*o == 12) name = o; if(*o == 55) params = o; if(*o == 50) req = o; }
-		if(t == 1 && req != NULL) FAIL("wanted address");
+		if(t == 1 && (g_netWantedIp[0] == 0 ? req != NULL : req == NULL || req[1] != 4 || memcmp(req + 2, g_netWantedIp, 4) != 0)) FAIL("wanted address");
+		if(t == 1) discovers[g_netWantedIp[0] != 0]++;
+		if(t == 3 && memcmp(p + 28 + 12, OURS, 4) != 0 && (req == NULL || memcmp(req + 2, OURS, 4) != 0)) FAIL("requested address");
 		if(cid == NULL || cid[1] != 7 || cid[2] != 1 || memcmp(cid + 3, MAC, 6) != 0) FAIL("client ID");
 		if(name == NULL || name[1] != 12 || memcmp(name + 2, "Nintendo 3DS", 12) != 0) FAIL("host name");
 		if(params == NULL || params[1] != 6 || memcmp(params + 2, "\x01\x03\x06\x0F\x1C\x21", 6) != 0) FAIL("parameters");
@@ -515,6 +517,10 @@ int main(int argc, char **argv)
 	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
 	g_shared.networks[1].ssid[0] = 'h'; CHECK(wifiStart() == WIFI_ERR_NOT_FOUND); g_shared.networks[1].ssid[0] = 'H';
 	oldBoots = boots; connectOk(); CHECK(boots == oldBoots + 1);
+	// Asks for a certain address, but uses the one from the router.
+	event(0x1003, dis, 9); coYield(); CHECK(wifiUpdate(17) == WIFI_ERR_DISCONNECTED);
+	memcpy(g_netWantedIp, "\xC0\xA8\x01\xC8", 4); connectOk(); CHECK(discovers[0] >= 1 && discovers[1] == 1 && memcmp(wifiGetIp(), OURS, 4) == 0);
+	memset(g_netWantedIp, 0, 4);
 	// Group key changes. The router repeats the message if our reply gets lost.
 	int keys = keysSet; newGroupKey(3, 2, 'A'); step(2); CHECK(groupReplies == 1 && keysSet == keys + 1);
 	newGroupKey(4, 2, 'A'); step(2); CHECK(groupReplies == 2 && keysSet == keys + 1); // Must not set the same key again.
