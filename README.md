@@ -32,8 +32,7 @@ Room battles were only tested in an emulator.
 
 Other devices can press buttons at the same time, also during trades and battles, with any app for Luma3DS's InputRedirection.
 It's off unless `modern_wifi = 1` and `remote_input = 1` are set in `sd:/_nds/wifi_options.ini`, which Rosalina's menu does. With Luma3DS this works in all
-GBA games, with open_agb_firm in the five games above. Anyone in your network can use it while it's on. In open_agb_firm this is
-new and was not tested on a console yet.
+GBA games, with open_agb_firm in the five games above. Anyone in your network can use it while it's on.
 
 The address for the app can differ from the one that the console has in the 3DS system, for example in ftpd. To get the same one, put
 it in `sd:/_nds/wifi_address.txt`, for example `192.168.1.50`, and nothing else. The games then ask the router for it. The router
