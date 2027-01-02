@@ -115,7 +115,7 @@ if(LUMA_DIR)
 	set_property(TEST gba_patch PROPERTY SKIP_RETURN_CODE 77)
 	set_property(TEST gba_firmware gba_settings gba_patch PROPERTY TIMEOUT 60)
 	# Both repositories have a copy of these.
-	foreach(h gen3_link.h gba_wifi.h)
+	foreach(h gen3_link.h gba_wifi.h wifi_address.h)
 		add_test(NAME luma_same_${h} COMMAND ${CMAKE_COMMAND} -E compare_files "${ROOT}/include/${h}" "${ARM9}/twl_wifi/${h}")
 	endforeach()
 endif()
@@ -146,7 +146,7 @@ if(OAF_DIR)
 		target_link_options(${name} PRIVATE -fsanitize=address,undefined)
 	endforeach()
 	# Both repositories have a copy of these.
-	foreach(h gen3_link.h ds_wifi.h gba_wifi_oaf.h ds_wifi_options.h)
+	foreach(h gen3_link.h ds_wifi.h gba_wifi_oaf.h ds_wifi_options.h wifi_address.h)
 		add_test(NAME oaf_same_${h} COMMAND ${CMAKE_COMMAND} -E compare_files "${ROOT}/include/${h}" "${OAF}/include/${h}")
 	endforeach()
 else()
@@ -157,6 +157,10 @@ endif()
 add_test_program(options_test options_test.c)
 sanitize(options_test -fsanitize=address,undefined)
 add_test(NAME options COMMAND options_test)
+# The same for the file with the wanted address.
+add_test_program(address_test address_test.c)
+sanitize(address_test -fsanitize=address,undefined)
+add_test(NAME address COMMAND address_test)
 
 # Remote input has its own repository (pokemon-input-redirection). The code that reads the packets is a copy from there: only
 # the comments and where the header is differ. With -DINPUT_DIR=<pokemon-input-redirection> this checks it.

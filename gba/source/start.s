@@ -6,7 +6,7 @@
 
 @ GbwHeader, see include/gba_wifi.h. Luma3DS reads the first part and fills in the second one.
 .section .header, "a", %progbits
-    .ascii "GBW1"
+    .ascii "GBW2"
     .word __load_start__    @ Where Luma must put this.
     .word __run_start__     @ Where everything runs. All other addresses are relative to this.
     .word __run_limit__     @ Luma changes this to the end of the file it has loaded.

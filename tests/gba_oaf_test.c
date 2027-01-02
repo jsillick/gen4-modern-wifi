@@ -111,7 +111,7 @@ static void fillOpenBus(void)
 
 int main(void)
 {
-	GwoHost host = {.getTicks = ticks, .pad = &g_pad, .random = {1, 2, 3}};
+	GwoHost host = {.getTicks = ticks, .pad = &g_pad, .random = {1, 2, 3}, .wantedIp = {10, 0, 0, 7}};
 	const GwoApi *const api = gwoStart(&host);
 
 	// The space behind the game: unknown game, a game that uses it, then the real one. And one that is filled with FF.
@@ -131,7 +131,7 @@ int main(void)
 	g_pad = GWO_PAD(0x00F, 0x005);
 	static const DswNetwork networks[DSW_MAX_NETWORKS];
 	api->begin(networks, NULL, 0);
-	CHECK(regsAre(g_pad) && readKeys() == 5 && g_wifiHost.random[2] == 3 && g_wifiHost.networks == networks);
+	CHECK(regsAre(g_pad) && readKeys() == 5 && g_wifiHost.random[2] == 3 && memcmp(g_wifiHost.wantedIp, "\x0A\0\0\x07", 4) == 0 && g_wifiHost.networks == networks);
 	g_pad = GWO_PAD(0x3FF, 0x3C1); api->poll();
 	CHECK(regsAre(g_pad) && readKeys() == 0x3C1);
 	const u64 first = svcGetSystemTick(); g_ticks = 5; CHECK(svcGetSystemTick() > first); // Overflow.

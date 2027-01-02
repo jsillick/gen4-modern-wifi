@@ -102,6 +102,7 @@ static void begin(const DswNetwork *networks, const uint8_t *firmware, uint32_t 
                     .networks = networks, .firmware = firmware, .firmwareSize = firmwareSize,
                     .peerSend = linkSendPacket, .peerReceive = linkReceivePacket};
     for(u32 i = 0; i < 16; i++) host.random[i] = __data__.random[i];
+    for(u32 i = 0; i < 4; i++) host.wantedIp[i] = g_gwoHost.wantedIp[i];
 
     writePad(*g_gwoHost.pad);
     g_wifi = startC(&host);

@@ -32,8 +32,11 @@ Room battles were only tested in an emulator.
 
 Other devices can press buttons at the same time, also during trades and battles, with any app for Luma3DS's InputRedirection.
 It's off unless `modern_wifi = 1` and `remote_input = 1` are set in `sd:/_nds/wifi_options.ini`, which Rosalina's menu does. With Luma3DS this works in all
-GBA games, with open_agb_firm in the five games above. Anyone in your network can use it while it's on. In open_agb_firm this is
-new and was not tested on a console yet.
+GBA games, with open_agb_firm in the five games above. Anyone in your network can use it while it's on.
+
+The address for the app can differ from the one that the console has in the 3DS system, for example in ftpd. To get the same one, put
+it in `sd:/_nds/wifi_address.txt`, for example `192.168.1.50`, and nothing else. The games then ask the router for it. The router
+decides, so it must be free and belong to your network.
 
 It's in the same program because only one can use the Wi-Fi chip. The code that reads the packets (`gba/wifi/input_redirection.c`)
 is a copy from the separate project for remote input.
@@ -58,7 +61,7 @@ submodules>` and `-DINPUT_DIR=<pokemon-input-redirection>`.
 
 The two loaders run code in very different places, so the file contains one program for each, built from the same sources.
 `include/gen3_link.h` is the header of the file, `gba_wifi.h` the interface for Luma3DS and `gba_wifi_oaf.h` the one for
-open_agb_firm. `ds_wifi_options.h` reads the options file. Loaders keep a copy of these headers. The magic numbers in them double
+open_agb_firm. `ds_wifi_options.h` reads the options file. `wifi_address.h` reads the file with the wanted address. Loaders keep a copy of these headers. The magic numbers in them double
 as versions: a loader ignores a program with another one, so mismatched versions mean no Wi-Fi, not a crash.
 
 ## Older versions

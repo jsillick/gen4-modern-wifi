@@ -25,6 +25,8 @@ typedef struct
 	// Packets for the same program on another console in the network. run() calls these.
 	uint32_t (*peerSend)(void *packet);                      // Fills in up to GBA_MAX_PEER_PACKET bytes, returns the size or 0.
 	void (*peerReceive)(const void *packet, uint32_t size);  // The packet is aligned to 4 bytes.
+
+	uint8_t wantedIp[4];          // See wifi_address.h. 0.0.0.0: Any.
 } GbaHost;
 
 typedef struct

@@ -194,6 +194,7 @@ const GbaApi* startC(const GbaHost *const host)
 	g_ioBase = host->ioBase;
 	memcpy(g_shared.random, host->random, sizeof(g_shared.random));
 	memcpy(g_shared.networks, host->networks, sizeof(g_shared.networks));
+	memcpy(g_netWantedIp, host->wantedIp, 4);
 	g_firmware     = host->firmware;
 	g_firmwareSize = host->firmwareSize;
 	g_lastTicks = host->getTicks();

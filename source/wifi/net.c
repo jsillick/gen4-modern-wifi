@@ -115,6 +115,8 @@ typedef enum
 } DhcpState;
 
 
+u8 g_netWantedIp[4] = {0};
+
 static const u8 g_broadcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const u8 g_broadcastIp[4] = {255, 255, 255, 255};
 static const u8 g_noIp[4] = {0};
@@ -255,6 +257,8 @@ static void sendDhcp(const u8 type)
 	if(type == DHCP_REQUEST && !renew) opt = addOption(opt, OPT_SERVER_ID, g_net.serverId, 4);
 	opt = addOption(opt, OPT_CLIENT_ID, clientId, sizeof(clientId));
 	if(type == DHCP_REQUEST && !renew) opt = addOption(opt, OPT_REQUESTED_IP, g_net.ip, 4);
+	// The 3DS system does this too, with the address that it remembers.
+	if(type == DHCP_DISCOVER && memcmp(g_netWantedIp, g_noIp, 4) != 0) opt = addOption(opt, OPT_REQUESTED_IP, g_netWantedIp, 4);
 	opt = addOption(opt, OPT_HOST_NAME, hostName, sizeof(hostName) - 1);
 	opt = addOption(opt, OPT_PARAMETERS, parameters, sizeof(parameters));
 	*opt++ = OPT_END;

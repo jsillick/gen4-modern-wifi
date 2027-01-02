@@ -5,7 +5,7 @@
 header:
 #ifdef GWO
 @ For open_agb_firm: GwoHeader, see include/gba_wifi_oaf.h
-    .ascii "GWO2"
+    .ascii "GWO3"
     .word __bss_start__ - header
     .word __mem_end__ - header
     .word __code_end__ - header

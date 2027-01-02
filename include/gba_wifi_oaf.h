@@ -17,7 +17,7 @@
 #include "ds_wifi.h"
 
 // Also the version of this interface. A loader ignores a file with another one.
-#define GWO_MAGIC              (0x324F5747u) // "GWO2"
+#define GWO_MAGIC              (0x334F5747u) // "GWO3"
 #define GWO_ALIGN              (0x1000u)
 #define GWO_TICKS_PER_MS       (268112u)     // Of GwoHost.getTicks(). The clock is 268111856 Hz.
 #define GWO_MAX_FIRMWARE_SIZE  (0x8000u)
@@ -30,6 +30,7 @@ typedef struct
 	uint32_t (*getTicks)(void);   // May overflow, but not more than once between 2 calls of poll().
 	const volatile uint32_t *pad; // What the override registers should have, see GWO_PAD(). Written by another core at any time.
 	uint32_t random[16];
+	uint8_t wantedIp[4];          // The address to ask the router for, see wifi_address.h. 0.0.0.0: Any.
 } GwoHost;
 
 typedef struct

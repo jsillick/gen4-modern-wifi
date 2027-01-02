@@ -23,6 +23,7 @@ void coSwitch(void **oldSp, void *newSp)
 #define CHECK(x) do { if(!(x)) { printf("check failed: %s (line %d)\n", #x, __LINE__); exit(1); } } while(0)
 
 // ---- WiFi ----
+u8 g_netWantedIp[4];
 static WifiStatus g_status;
 static u32 g_starts, g_updates, g_stops, g_failStarts, g_failUpdate, g_msSum;
 static bool g_on;
@@ -70,7 +71,7 @@ int main(int argc, char **argv)
 	const bool noConfig = argc > 1 && strcmp(argv[1], "config") == 0, noFw = argc > 1 && strcmp(argv[1], "fw") == 0;
 	static DswNetwork networks[DSW_MAX_NETWORKS]; static const u8 fw[4];
 	if(!noConfig) { memcpy(networks[0].ssid, "Home", 4); networks[0].ssidSize = 4; memset(networks[0].pmk, 0xAB, 32); }
-	const GbaHost host = {0x1234, getTicks, 1000, {1, 2, 3}, networks, fw, noFw ? 0 : 4, peerSend, peerReceive};
+	const GbaHost host = {0x1234, getTicks, 1000, {1, 2, 3}, networks, fw, noFw ? 0 : 4, peerSend, peerReceive, {10, 0, 0, 7}};
 	api = startC(&host);
 	getcontext(&g_coCtx); g_coCtx.uc_stack.ss_sp = g_coStack; g_coCtx.uc_stack.ss_size = sizeof(g_coStack); makecontext(&g_coCtx, coMain, 0);
 	const GbaState *const st = api->state;
@@ -81,7 +82,7 @@ int main(int argc, char **argv)
 		CHECK(st->stopped && g_starts == 0 && st->error == (noConfig ? GBA_ERR_NO_CONFIG : GBA_ERR_NO_FIRMWARE));
 		return 0;
 	}
-	CHECK(g_ioBase == 0x1234 && g_firmware == fw && g_firmwareSize == 4 && g_shared.random[2] == 3);
+	CHECK(g_ioBase == 0x1234 && g_firmware == fw && g_firmwareSize == 4 && g_shared.random[2] == 3 && memcmp(g_netWantedIp, "\x0A\0\0\x07", 4) == 0);
 	CHECK(g_shared.networks[0].ssidSize == 4 && g_shared.networks[0].pmk[31] == 0xAB);
 	g_failStarts = 1; g_status.step = 7; g_wantSend = 1;
 	RUN(20);
